@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from event_bus import BusEvent, event_bus
 from backend import session_manager as sm
-from backend.pipeline.persons import review_artifacts, stage_state, attribute_state
+from backend.pipeline.persons import review_artifacts, stage_state, attribute_state, review_state
 from backend.pipeline.persons.config import TRACKING_INTERVAL_SECONDS, SIMILARITY_THRESHOLD, MAX_IMAGES_PER_PERSON, validate_parameter
 from db.store import DataStore
 
@@ -1563,6 +1563,8 @@ def cancel_person_stage(job_id: str):
 
 
 def _start_person_stage(job_id: str, phase: str, body: dict | None = None):
+    started_at = time.perf_counter()
+    logger.info("Received %s start request for job %s", phase, job_id)
     body = body or {}
     parameter = "tracking_interval_seconds" if phase == "tracking" else "similarity_threshold"
     default = TRACKING_INTERVAL_SECONDS if phase == "tracking" else SIMILARITY_THRESHOLD
@@ -1570,7 +1572,8 @@ def _start_person_stage(job_id: str, phase: str, body: dict | None = None):
         value = validate_parameter(parameter, body.get(parameter, default))
     except review_artifacts.ReviewError as exc:
         return JSONResponse({"error": str(exc)}, status_code=exc.status)
-    job = sm.get_job(job_id)
+    job = sm.get_job(job_id, refresh_person_review=False)
+    logger.info("Loaded job state for %s start request in %.3fs", phase, time.perf_counter() - started_at)
     if not job:
         return JSONResponse({"error": ERR_UNKNOWN_JOB}, status_code=404)
     if not job.get("video_path"):
@@ -1579,6 +1582,7 @@ def _start_person_stage(job_id: str, phase: str, body: dict | None = None):
         if phase == "identities" and not stage_state.status(job["job_dir"])["tracking_ready"]:
             raise review_artifacts.ReviewError("Bitte zuerst Tracking ausführen.", 409)
         sm.begin_person_stage(job_id, phase)
+        logger.info("Reserved job for %s in %.3fs", phase, time.perf_counter() - started_at)
     except review_artifacts.ReviewError as exc:
         return JSONResponse({"error": str(exc)}, status_code=exc.status)
 
@@ -1608,7 +1612,9 @@ def _start_person_stage(job_id: str, phase: str, body: dict | None = None):
     if not _start_person_worker(job_id, phase, run, cancel_token=cancel_token, progress=progress):
         sm.update_job(job_id, persons_analysis_running=False, persons_phase=None)
         sm.set_status(job_id, "idle", "Personenanalyse-Warteschlange ist ausgelastet.")
+        logger.warning("Could not queue %s for job %s; person-stage queue is full", phase, job_id)
         return JSONResponse({"error": "Personenanalyse-Warteschlange ist ausgelastet."}, status_code=429)
+    logger.info("Queued %s for job %s; request setup took %.3fs", phase, job_id, time.perf_counter() - started_at)
     return {"status": "started"}
 
 
@@ -1648,7 +1654,7 @@ def save_face_review(job_id: str, body: dict = Body(...)):
 @app.get("/api/jobs/{job_id}/persons")
 def get_persons(job_id: str):
     """Return the persons DataFrame for a job."""
-    job = sm.get_job(job_id, include_person_similarities=True)
+    job = sm.get_job(job_id)
     if not job:
         return JSONResponse({"error": ERR_UNKNOWN_JOB}, status_code=404)
 
@@ -1657,7 +1663,13 @@ def get_persons(job_id: str):
     if job.get("person_review_error"):
         return JSONResponse({"error": job["person_review_error"]}, status_code=409)
     if job.get("person_review"):
-        return _review_response(job_id, job["person_review"])
+        try:
+            result = review_state.current(job["job_dir"], include_similarities=True)
+        except review_artifacts.ReviewError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        if result["version"] != job["person_review"].get("version"):
+            return JSONResponse({"error": "Der Personenstand wurde geändert. Bitte neu laden."}, status_code=409)
+        return _review_response(job_id, {k: v for k, v in result.items() if k != "faces"})
 
     return {"persons": []}
 
