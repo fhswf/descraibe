@@ -50,6 +50,26 @@ app = FastAPI(title="Audiodeskription API", docs_url=None)
 ERR_UNKNOWN_JOB = "Unknown job"
 logger = logging.getLogger(__name__)
 
+
+@app.middleware("http")
+async def log_job_request_timing(request: Request, call_next):
+    path = request.url.path
+    should_log = path == "/api/system_info" or path.startswith("/api/jobs/")
+    if should_log:
+        logger.info("Request started: %s %s", request.method, path)
+    started_at = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        if should_log:
+            logger.exception("Request failed: %s %s after %.3fs", request.method, path,
+                             time.perf_counter() - started_at)
+        raise
+    if should_log:
+        logger.info("Request finished: %s %s status=%s duration=%.3fs", request.method, path,
+                    response.status_code, time.perf_counter() - started_at)
+    return response
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -324,7 +344,7 @@ def _latest_progress_for_job(job_id: str, job: dict) -> Optional[dict]:
 
 
 def _job_sidecar_snapshot(job_id: str) -> Optional[dict]:
-    job = sm.get_job(job_id)
+    job = sm.get_job(job_id, refresh_person_review=False)
     job_dir = Path(job["job_dir"]) if job and job.get("job_dir") else Path(os.environ.get("AD_JOBS_DIR", "/tmp/ad_jobs")) / job_id
     sidecar_path = job_dir / "job.json"
     if not sidecar_path.exists():
@@ -345,7 +365,9 @@ def _sse_message(item: BusEvent) -> str:
 
 
 def _job_summary_payload(job_id: str) -> Optional[dict]:
-    job = sm.get_job(job_id)
+    # Summaries contain only cached scalar job metadata. Refreshing the person
+    # review here can parse large CSV artifacts from an async SSE loop.
+    job = sm.get_job(job_id, refresh_person_review=False)
     if not job:
         return None
 
@@ -1652,7 +1674,7 @@ def save_face_review(job_id: str, body: dict = Body(...)):
 
 
 @app.get("/api/jobs/{job_id}/persons")
-def get_persons(job_id: str):
+def get_persons(job_id: str, include_similarities: bool = False):
     """Return the persons DataFrame for a job."""
     job = sm.get_job(job_id)
     if not job:
@@ -1664,11 +1686,13 @@ def get_persons(job_id: str):
         return JSONResponse({"error": job["person_review_error"]}, status_code=409)
     if job.get("person_review"):
         try:
-            result = review_state.current(job["job_dir"], include_similarities=True)
+            result = review_state.current(job["job_dir"], include_similarities=include_similarities)
         except review_artifacts.ReviewError as exc:
             return JSONResponse({"error": str(exc)}, status_code=exc.status)
         if result["version"] != job["person_review"].get("version"):
             return JSONResponse({"error": "Der Personenstand wurde geändert. Bitte neu laden."}, status_code=409)
+        if not include_similarities:
+            result.pop("person_similarities", None)
         return _review_response(job_id, {k: v for k, v in result.items() if k != "faces"})
 
     return {"persons": []}
@@ -2133,7 +2157,9 @@ async def status_stream(job_id: str, request: Request):
         except ValueError:
             cursor = 0
 
-        job = sm.get_job(job_id)
+        # This stream only needs status/progress. Avoid refreshing person review
+        # artifacts while running inside the event loop.
+        job = sm.get_job(job_id, refresh_person_review=False)
         last_status = job.get("status") if job else None
         last_progress_key: Optional[str] = None
         if job:
@@ -2175,7 +2201,7 @@ async def status_stream(job_id: str, request: Request):
                         if item.event == "progress":
                             last_progress_key = _stable_json_key(item.data)
                 else:
-                    sidecar = _job_sidecar_snapshot(job_id)
+                    sidecar = await loop.run_in_executor(None, _job_sidecar_snapshot, job_id)
                     if not sidecar:
                         yield "data: {\"event\":\"ping\"}\n\n"
                         continue
@@ -2211,13 +2237,21 @@ async def job_summary_stream(request: Request, job_ids: str = ""):
         ]
         return f"event: summaries\ndata: {json.dumps(summaries)}\n\n"
 
+    async def get_summaries_event(loop) -> str:
+        started_at = time.perf_counter()
+        event = await loop.run_in_executor(None, summaries_event)
+        elapsed = time.perf_counter() - started_at
+        if elapsed >= 1.0:
+            logger.warning("Summary stream snapshot took %.3fs for %d jobs", elapsed, len(ids))
+        return event
+
     async def generate():
         with _SSE_LOCK:
             _SUMMARY_STREAMS.append(subscriber)
 
         loop = asyncio.get_running_loop()
         try:
-            yield summaries_event()
+            yield await get_summaries_event(loop)
             while True:
                 if await request.is_disconnected():
                     break
@@ -2227,7 +2261,7 @@ async def job_summary_stream(request: Request, job_ids: str = ""):
                 except queue.Empty:
                     pass
 
-                yield summaries_event()
+                yield await get_summaries_event(loop)
                 yield "event: ping\ndata: {}\n\n"
         finally:
             with _SSE_LOCK:

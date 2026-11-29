@@ -31,7 +31,7 @@ def test_api_passes_custom_and_default_settings_and_rejects_invalid(monkeypatch,
     from backend.pipeline.persons import tracking_stage, identity_stage, attribute_stage
 
     monkeypatch.setattr(app, '_DATASTORE', SimpleNamespace(enabled=False))
-    monkeypatch.setattr(app.sm, 'get_job', lambda _: {'job_dir': 'fixture', 'video_path': 'video'})
+    monkeypatch.setattr(app.sm, 'get_job', lambda *_args, **_kwargs: {'job_dir': 'fixture', 'video_path': 'video'})
     monkeypatch.setattr(app.sm, 'begin_person_stage', lambda *args: None)
     monkeypatch.setattr(app.sm, 'update_job', lambda *args, **kwargs: None)
     monkeypatch.setattr(app.sm, 'set_status', lambda *args: None)
