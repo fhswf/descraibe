@@ -1648,7 +1648,7 @@ def save_face_review(job_id: str, body: dict = Body(...)):
 @app.get("/api/jobs/{job_id}/persons")
 def get_persons(job_id: str):
     """Return the persons DataFrame for a job."""
-    job = sm.get_job(job_id)
+    job = sm.get_job(job_id, include_person_similarities=True)
     if not job:
         return JSONResponse({"error": ERR_UNKNOWN_JOB}, status_code=404)
 
