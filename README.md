@@ -480,9 +480,10 @@ CNPG bootstrap credentials are provided via SealedSecrets in overlays:
 ## GPU Support
 
 The image is GPU-first. It is based on the official PyTorch runtime image with
-CUDA 12.8 and cuDNN 9 preinstalled, so the Docker build does not download the
+CUDA 13.2 and cuDNN 9 preinstalled, so the Docker build does not download the
 large `torch`/CUDA Python wheels again. The Kubernetes GPU Operator must still
-provide the node driver, device plugin and NVIDIA container runtime hooks.
+provide the node driver, device plugin, NVIDIA container runtime hooks and the
+`nvidia` RuntimeClass selected by the backend pod.
 
 Run locally with:
 
