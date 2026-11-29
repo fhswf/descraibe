@@ -23,6 +23,7 @@ spec:
         app.kubernetes.io/name: audiodeskription
         app.kubernetes.io/component: backend
     spec:
+      runtimeClassName: nvidia
       containers:
         - name: backend
           image: ghcr.io/fhswf/descraibe/audiodeskription-backend:latest
