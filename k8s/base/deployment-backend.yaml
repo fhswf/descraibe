@@ -100,6 +100,13 @@ spec:
               cpu: "8"
               memory: "32Gi"
           # ── Probes ───────────────────────────────────────────────────────────
+          startupProbe:
+            httpGet:
+              path: /api/ping
+              port: 5000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 90
           livenessProbe:
             httpGet:
               path: /api/ping

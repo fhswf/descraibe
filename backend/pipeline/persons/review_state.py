@@ -184,7 +184,7 @@ def _person_similarities(data: artifacts.Artifacts, persons: list[dict], distanc
     return sorted(similarities, key=lambda pair: (pair["distance"], pair["person_a"], pair["person_b"]))
 
 
-def project(data: artifacts.Artifacts, distance_data=None) -> dict:
+def project(data: artifacts.Artifacts, distance_data=None, include_similarities: bool = True) -> dict:
     tracks, grouped = [], {}
     for track_id, original in sorted(data.tracks.items()):
         person_id = data.assignments[track_id]
@@ -224,7 +224,7 @@ def project(data: artifacts.Artifacts, distance_data=None) -> dict:
             "face_ids": [face["face_id"] for face in data.faces if not face["excluded"] and data.assignments[face["track_id"]] == person_id],
         })
     persons.sort(key=lambda person: (person["first_seen_ts"], person["person_id"]))
-    person_similarities = _person_similarities(data, persons, distance_data)
+    person_similarities = _person_similarities(data, persons, distance_data) if include_similarities else []
     identity_ready = data.identity_revision is not None
     return {
         "persons": persons, "tracks": tracks,
@@ -238,8 +238,8 @@ def project(data: artifacts.Artifacts, distance_data=None) -> dict:
     }
 
 
-def current(job_dir: str | Path, distance_data=None) -> dict:
-    return project(artifacts.load(job_dir), distance_data)
+def current(job_dir: str | Path, distance_data=None, include_similarities: bool = True) -> dict:
+    return project(artifacts.load(job_dir), distance_data, include_similarities)
 
 
 def _payload(data: artifacts.Artifacts, persons: dict[int, dict], revision: int, assignment_revision: int) -> dict:
