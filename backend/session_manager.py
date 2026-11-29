@@ -85,6 +85,7 @@ def setup_job_logging():
 _BASE_DIR = Path(os.environ.get("AD_JOBS_DIR", "/tmp/ad_jobs"))
 _STORE: Dict[str, Dict[str, Any]] = {}
 _LOCK = threading.Lock()
+_PERSON_REVIEW_LOCK = threading.Lock()
 
 # ── Field classification ───────────────────────────────────────────────────────
 
@@ -129,31 +130,36 @@ def _apply_person_review(
     job: Dict[str, Any],
     force: bool = False,
     result: dict | None = None,
-    include_similarities: bool = False,
+) -> None:
+    with _PERSON_REVIEW_LOCK:
+        _refresh_person_review(job, force, result)
+
+
+def _refresh_person_review(
+    job: Dict[str, Any],
+    force: bool = False,
+    result: dict | None = None,
 ) -> None:
     """Refresh derived caches from the current person_analysis files."""
     if job.get("persons_analysis_running"):
         return
     if not review_artifacts.available(job["job_dir"]):
         job.update(persons_df=None, faces=[])
-        for key in ("person_review", "person_review_error", "_person_review_signature", "_person_review_similarity_signature"):
+        for key in ("person_review", "person_review_error", "_person_review_signature"):
             job.pop(key, None)
         return
     root = Path(job["job_dir"]) / "person_analysis"
     paths = [root / name for name in review_artifacts.FILES]
     signature = tuple((p.stat().st_mtime_ns, p.stat().st_size) if p.is_file() else None for p in paths)
-    review_is_current = job.get("_person_review_signature") == signature
-    similarities_are_current = job.get("_person_review_similarity_signature") == signature
-    if not force and review_is_current and (not include_similarities or similarities_are_current):
+    if not force and job.get("_person_review_signature") == signature:
         return
     if result is None:
         try:
-            result = review_state.current(job["job_dir"], include_similarities=include_similarities)
+            result = review_state.current(job["job_dir"], include_similarities=False)
         except review_artifacts.ReviewError as exc:
             job["person_review_error"] = str(exc)
             job.pop("person_review", None)
             job.pop("_person_review_signature", None)
-            job.pop("_person_review_similarity_signature", None)
             job["persons_df"] = None
             job["faces"] = []
             return
@@ -171,10 +177,6 @@ def _apply_person_review(
     job["person_review"] = {k: v for k, v in result.items() if k != "faces"}
     job.pop("person_review_error", None)
     job["_person_review_signature"] = signature
-    if include_similarities:
-        job["_person_review_similarity_signature"] = signature
-    else:
-        job.pop("_person_review_similarity_signature", None)
 
 
 def mutate_face_review(job_id, body):
@@ -186,7 +188,7 @@ def mutate_face_review(job_id, body):
             raise review_artifacts.ReviewError("Bitte laufenden Schritt abwarten.", 409)
         result = stage_state.save_faces(job["job_dir"], body)
         _apply_person_review(job, force=True)
-        _persist_job(job)
+        _persist_job(job, dataframe_fields=set())
         return result
 
 
@@ -198,7 +200,7 @@ def begin_person_stage(job_id, phase):
         if phase == "tracking":
             stage_state.scene_cuts(job["job_dir"])
         job.update(status="running", persons_analysis_running=True, persons_phase=phase)
-        _persist_job(job)
+        _persist_job(job, dataframe_fields=set())
 
 
 def begin_image_stage(job_id):
@@ -208,7 +210,7 @@ def begin_image_stage(job_id):
         if not job or job.get("status") == "running" or job.get("persons_analysis_running"):
             raise review_artifacts.ReviewError("Bitte laufenden Schritt abwarten.", 409)
         job["status"] = "running"
-        _persist_job(job)
+        _persist_job(job, dataframe_fields=set())
 
 
 def mutate_attribute_review(job_id, body):
@@ -229,18 +231,26 @@ def mutate_person_review(job_id: str, expected_version: str | None, operation: s
             raise review_artifacts.ReviewError("Job nicht gefunden.", 404)
         if job.get("status") == "running":
             raise review_artifacts.ReviewError("Bitte warten, bis die laufende Verarbeitung abgeschlossen ist.", 409)
-        result = review_state.mutate(job["job_dir"], expected_version, operation, body)
-        _apply_person_review(job, force=True, result=result, include_similarities=True)
-        _persist_job(job)
-        return {k: v for k, v in result.items() if k != "faces"}
+        job_dir = job["job_dir"]
+        result = review_state.mutate(job_dir, expected_version, operation, body, include_similarities=False)
+        _apply_person_review(job, force=True, result=result)
+        _persist_job(job, dataframe_fields=set())
 
-def _persist_job(job: Dict[str, Any]) -> None:
+    # Pairwise track comparisons can be expensive. Do them after releasing the
+    # shared job lock so starting or updating another job is not serialized.
+    similarities = review_state.current(job_dir, include_similarities=True)["person_similarities"]
+    result["person_similarities"] = similarities
+    return {k: v for k, v in result.items() if k != "faces"}
+
+def _persist_job(job: Dict[str, Any], dataframe_fields: set[str] | None = None) -> None:
     """Write job state to disk (must be called while _LOCK is held or with a copy)."""
     job_dir = Path(job["job_dir"])
     job_dir.mkdir(parents=True, exist_ok=True)
 
-    # Save DataFrames as Parquet
-    for field in _DF_FIELDS:
+    # Save only changed DataFrames. Status/progress updates must not rewrite
+    # large pipeline outputs while servicing an API request.
+    fields_to_save = _DF_FIELDS if dataframe_fields is None else dataframe_fields
+    for field in fields_to_save:
         val = job.get(field)
         parquet_path = job_dir / f"{field}.parquet"
         if val is not None and isinstance(val, pd.DataFrame):
@@ -259,7 +269,7 @@ def _persist_job(job: Dict[str, Any]) -> None:
         log.warning("Could not save job.json for %s: %s", job.get("job_id"), exc)
 
 
-def _load_job_from_disk(job_dir: Path) -> Optional[Dict[str, Any]]:
+def _load_job_from_disk(job_dir: Path, refresh_person_review: bool = True) -> Optional[Dict[str, Any]]:
     """Reload a job from its directory. Returns None if job.json is missing/corrupt."""
     sidecar_path = job_dir / "job.json"
     if not sidecar_path.exists():
@@ -291,7 +301,8 @@ def _load_job_from_disk(job_dir: Path) -> Optional[Dict[str, Any]]:
 
     job["job_dir"] = str(job_dir)
     job["persons_analysis_running"] = False
-    _apply_person_review(job)
+    if refresh_person_review:
+        _apply_person_review(job)
 
     return job
 
@@ -364,23 +375,29 @@ def create_job() -> str:
     return job_id
 
 
-def get_job(job_id: str, include_person_similarities: bool = False) -> Optional[Dict[str, Any]]:
+def get_job(job_id: str, refresh_person_review: bool = True) -> Optional[Dict[str, Any]]:
     with _LOCK:
         job = _STORE.get(job_id)
-        if job:
-            _apply_person_review(job, include_similarities=include_person_similarities)
-            return job
+    if job:
+        if refresh_person_review:
+            _apply_person_review(job)
+        return job
             
     # Fallback to disk if not in memory (e.g. populated externally)
     job_dir = _BASE_DIR / job_id
     if job_dir.exists():
-        job = _load_job_from_disk(job_dir)
+        job = _load_job_from_disk(job_dir, refresh_person_review=refresh_person_review)
         if job:
             job["job_id"] = job_id
             job["job_dir"] = str(job_dir)
             with _LOCK:
-                _STORE[job_id] = job
-                _apply_person_review(job, include_similarities=include_person_similarities)
+                existing = _STORE.get(job_id)
+                if existing is None:
+                    _STORE[job_id] = job
+                else:
+                    job = existing
+            if existing is not None and refresh_person_review:
+                _apply_person_review(job)
             return job
             
     return None
@@ -399,14 +416,13 @@ def update_job(job_id: str, **kwargs) -> None:
             if person_root.exists():
                 shutil.rmtree(person_root)
             job.update(persons_df=None, faces=[], persons_phase=None)
-            for key in ("person_review", "person_review_error", "_person_review_signature", "_person_review_similarity_signature"):
+            for key in ("person_review", "person_review_error", "_person_review_signature"):
                 job.pop(key, None)
         job.update(kwargs)
-        _apply_person_review(
-            _STORE[job_id],
-            force=bool({"persons_df", "faces"} & kwargs.keys()),
-        )
-        _persist_job(_STORE[job_id])
+        refresh_review = bool({"persons_df", "faces"} & kwargs.keys())
+        dataframe_fields = set(kwargs).intersection(_DF_FIELDS)
+        _persist_job(job, dataframe_fields=dataframe_fields)
+    _apply_person_review(job, force=refresh_review)
 
 
 def set_status(job_id: str, status: str, message: str = "") -> None:

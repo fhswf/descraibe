@@ -191,6 +191,17 @@ def test_api_batch_survives_cache_clear_and_new_process(api, job_dir):
     assert json.loads(process.stdout)["version"] == restored["version"]
 
 
+def test_api_defers_person_similarities_until_requested(api):
+    client, _, _ = api
+    response = client.get("/api/jobs/job/persons")
+    assert response.status_code == 200
+    assert "person_similarities" not in response.json()
+
+    response = client.get("/api/jobs/job/persons?include_similarities=true")
+    assert response.status_code == 200
+    assert response.json()["person_similarities"] == []
+
+
 def test_api_crop_routes(api):
     client, _, _ = api
     assert client.get("/api/jobs/job/persons/1/tracks").json()["tracks"][0]["track_id"] == 1

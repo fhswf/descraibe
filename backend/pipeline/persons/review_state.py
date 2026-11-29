@@ -253,7 +253,13 @@ def _payload(data: artifacts.Artifacts, persons: dict[int, dict], revision: int,
     }
 
 
-def mutate(job_dir: str | Path, expected_version: str | None, operation: str, body: dict) -> dict:
+def mutate(
+    job_dir: str | Path,
+    expected_version: str | None,
+    operation: str,
+    body: dict,
+    include_similarities: bool = True,
+) -> dict:
     data = artifacts.load(job_dir)
     if data.identity_revision is None:
         raise ReviewError("Bitte zuerst Personenzuordnung ausführen.", 409)
@@ -332,7 +338,7 @@ def mutate(job_dir: str | Path, expected_version: str | None, operation: str, bo
             changed |= person.get("profile_crop_id") != crop_id
             person["profile_crop_id"] = crop_id
         if not changed:
-            return project(data)
+            return project(data, include_similarities=include_similarities)
     else:
         raise ReviewError("Unbekannte Personenaktion.")
 
@@ -342,4 +348,4 @@ def mutate(job_dir: str | Path, expected_version: str | None, operation: str, bo
     stage_state.atomic_write(data.root / FILENAME, _payload(data, persons, revision, assignment_revision))
     if assignments_changed:
         (data.root / "attributes.json").unlink(missing_ok=True)
-    return project(artifacts.load(job_dir))
+    return project(artifacts.load(job_dir), include_similarities=include_similarities)

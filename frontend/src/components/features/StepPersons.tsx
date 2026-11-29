@@ -68,6 +68,25 @@ function PersonsPanel({ jobId }: { jobId: string }) {
         setSnapshot(result); setError(''); setNotice(result.warning || 'Änderungen gespeichert.');
         void fetchJobData(jobId, true);
     };
+    const openManagingAll = async () => {
+        if (!snapshot) return;
+        if (snapshot.person_similarities !== undefined) {
+            setManagingAll(true);
+            return;
+        }
+        setBusy(true); setError('');
+        try {
+            const response = await fetch(`/api/jobs/${jobId}/persons?include_similarities=true`, { cache: 'no-store' });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || data.detail || 'Ähnlichkeiten konnten nicht berechnet werden.');
+            setSnapshot(data);
+            setManagingAll(true);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Ähnlichkeiten konnten nicht berechnet werden.');
+        } finally {
+            setBusy(false);
+        }
+    };
     const mutate = async (path: string, method: string, body: Record<string, unknown>) => {
         const res = await fetch(`/api/jobs/${jobId}/${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const data = await res.json();
@@ -109,7 +128,7 @@ function PersonsPanel({ jobId }: { jobId: string }) {
         {snapshot && !running && <>
             <div className="flex items-center justify-between flex-wrap gap-3"><span className="text-sm font-medium">{persons.length} Personen · {snapshot.tracks.length} Tracks</span>
                 <div className="flex flex-wrap gap-2">
-                <button onClick={() => setManagingAll(true)} disabled={disabled || !snapshot.review_available || persons.length === 0}
+                <button onClick={() => void openManagingAll()} disabled={disabled || !snapshot.review_available || persons.length === 0}
                     className="flex items-center gap-2 px-3 py-2 bg-violet-600 text-white rounded-lg text-sm disabled:opacity-50"><span className="material-icons-round text-base">dashboard</span>Personen verwalten</button>
                 {snapshot.review_available && <button onClick={() => setManaging({ person: null, snapshot })} disabled={disabled}
                     className="px-3 py-2 bg-bg-card border border-border-subtle rounded-lg text-sm disabled:opacity-50">Nicht zugeordnete Tracks ({snapshot.unassigned_tracks.length})</button>}
