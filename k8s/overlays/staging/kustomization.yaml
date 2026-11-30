@@ -107,8 +107,15 @@ patches:
             containers:
               - name: backend
                 env:
+                  - name: AD_PERSON_CPU_WORKERS
+                    value: "16"
                   - name: AD_PERSON_RFDETR_BATCH_SIZE
                     value: "16"
+                resources:
+                  requests:
+                    cpu: "8"
+                  limits:
+                    cpu: "16"
   - target:
       kind: Cluster
       name: descraibe-db
