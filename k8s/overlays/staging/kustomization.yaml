@@ -94,6 +94,29 @@ patches:
                         key: HF_TOKEN
                         optional: true
   - target:
+      kind: Deployment
+      name: audiodeskription-backend
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: audiodeskription-backend
+      spec:
+        template:
+          spec:
+            containers:
+              - name: backend
+                env:
+                  - name: AD_PERSON_CPU_WORKERS
+                    value: "16"
+                  - name: AD_PERSON_RFDETR_BATCH_SIZE
+                    value: "16"
+                resources:
+                  requests:
+                    cpu: "8"
+                  limits:
+                    cpu: "16"
+  - target:
       kind: Cluster
       name: descraibe-db
     patch: |-
