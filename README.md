@@ -364,6 +364,8 @@ The vendored FaceMoE code retains its [MIT license](backend/vendor/facemoe/LICEN
 
 While person analysis runs, the progress modal reports active parallel tasks and throughput when the stage provides those counters. Tracking also reports sampled server CPU and GPU utilization, queued batches and frames, and RF-DETR batch size. CPU utilization is sampled from Linux `/proc/stat`; GPU utilization is sampled once per second through PyTorch when the driver exposes it. RF-DETR lane idle time is a host-side proxy for gaps between inference calls, not a GPU measurement. The modal can be hidden while work continues and closes after completion.
 
+Staging overrides `AD_PERSON_RFDETR_BATCH_SIZE` to `16` for a throughput trial on the 3g.40gb MIG. Production remains at `8`. Both deployments use eight CPU workers. Compare tracking frames per second, average RF-DETR batch size, detector-lane idle time, queued frames, and GPU utilization on the same video before changing the production value. Each active scene still has a bounded queue sized to one batch; full queues apply backpressure to their reader thread.
+
 Person results are stored in `person_analysis/`. The job's in-memory person overview is rebuilt from these files when loaded.
 
 The existing settings dialog now includes **Personen**: tracking interval (default `0.233` seconds), clustering similarity threshold (default `0.214`; higher is stricter), and maximum attribute images per person (`1–5`, default `5`). Changes apply on the next execution of the respective stage; the dialog also shows the settings used for the current results.
