@@ -57,7 +57,14 @@ function PersonsPanel({ jobId }: { jobId: string }) {
             .then(async res => {
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || data.detail || 'Personen konnten nicht geladen werden.');
-                setSnapshot({ tracks: [], unassigned_tracks: [], version: '', analysis_id: '', revision: 0, review_available: false, ...data });
+                setSnapshot(previous => {
+                    const next: PersonReview = { tracks: [], unassigned_tracks: [], version: '', analysis_id: '', revision: 0, review_available: false, ...data };
+                    if (next.person_similarities === undefined && previous?.version === next.version
+                        && previous.person_similarities !== undefined) {
+                        next.person_similarities = previous.person_similarities;
+                    }
+                    return next;
+                });
                 setError('');
             }).catch(err => { if (!controller.signal.aborted) setError(String(err.message)); })
             .finally(() => { if (!controller.signal.aborted) setLoading(false); });
