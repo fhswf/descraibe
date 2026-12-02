@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ReviewImageSizeControl } from './ReviewImageSizeControl';
 import { CropImage, CropDetailDialog } from './CropDetailDialog';
-import type { PersonCrop, PersonData, PersonReview, PersonTrack, TrackChange } from '../../types';
+import type { PersonCrop, PersonData, PersonReview, PersonSimilarity, PersonTrack, TrackChange } from '../../types';
 export type { PersonData } from '../../types';
 
 function cropUrl(jobId: string, cropId: number, analysisId: string): string {
@@ -111,8 +111,9 @@ export function TrackRow({ track, change, jobId, analysisId, onChoose, onUndo, o
     </section>;
 }
 
-export function FaceMergeDialog({ person, snapshot, jobId, onClose, onSaved }: {
+export function FaceMergeDialog({ person, snapshot, jobId, onClose, onSaved, onMerge }: {
     person: PersonData | null; snapshot: PersonReview; jobId: string; onClose: () => void; onSaved: (_result: PersonReview) => void;
+    onMerge?: (_source: number, _target: number) => Promise<PersonReview | void>;
 }) {
     // Pin the original version while changes are staged, including across SSE refreshes.
     const [baseline, setBaseline] = useState(snapshot);
@@ -121,6 +122,7 @@ export function FaceMergeDialog({ person, snapshot, jobId, onClose, onSaved }: {
     const [exclusions, setExclusions] = useState<Record<number, boolean>>({});
     const [pickerTrack, setPickerTrack] = useState<number | null>(null);
     const [enlarged, setEnlarged] = useState<PersonCrop | null>(null);
+    const [pendingMergeCandidate, setPendingMergeCandidate] = useState<number | null>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const tracks = (baseline.tracks ?? []).filter(t => !t.excluded && t.person_id === (person?.person_id ?? null));
@@ -128,6 +130,14 @@ export function FaceMergeDialog({ person, snapshot, jobId, onClose, onSaved }: {
     const faceExclusions = Object.entries(exclusions).map(([faceId, excluded]) => ({ face_id: Number(faceId), excluded }));
     const hasChanges = changes.length + faceExclusions.length > 0;
     const currentPerson = baseline.persons.find(p => p.person_id === person?.person_id);
+    const similarCandidates = person ? (baseline.person_similarities || [])
+        .filter(pair => pair.suggested && (pair.person_a === person.person_id || pair.person_b === person.person_id))
+        .map(pair => ({
+            pair,
+            candidate: baseline.persons.find(candidate => candidate.person_id === (pair.person_a === person.person_id ? pair.person_b : pair.person_a)),
+        }))
+        .filter((entry): entry is { pair: PersonSimilarity; candidate: PersonData } => Boolean(entry.candidate))
+        .sort((a, b) => a.pair.distance - b.pair.distance || a.candidate.person_id - b.candidate.person_id) : [];
     const saveProfile = async (cropId: number | null) => {
         if (!person || hasChanges || saving) return;
         setSaving(true); setError(''); setNotice('');
@@ -139,6 +149,26 @@ export function FaceMergeDialog({ person, snapshot, jobId, onClose, onSaved }: {
             setBaseline(result); onSaved(result); setNotice('Profilbild gespeichert.');
         } catch (err) { setError(err instanceof Error ? err.message : 'Speichern fehlgeschlagen.'); }
         finally { setSaving(false); }
+    };
+    const mergeSimilarCandidate = async () => {
+        if (!person || pendingMergeCandidate === null || !onMerge || hasChanges || saving) return;
+        const candidate = baseline.persons.find(p => p.person_id === pendingMergeCandidate);
+        if (!candidate) return;
+        setSaving(true); setError(''); setNotice('');
+        try {
+            const result = await onMerge(candidate.person_id, person.person_id);
+            if (result) {
+                setBaseline(result);
+                setPending({});
+                setExclusions({});
+                setPendingMergeCandidate(null);
+                setNotice(`${candidate.name || `Person ${candidate.person_id}`} wurde in ${currentPerson?.name || `Person ${person.person_id}`} zusammengeführt.`);
+            } else {
+                onClose();
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Zusammenführen fehlgeschlagen.');
+        } finally { setSaving(false); }
     };
     const close = () => { if (!saving && (!hasChanges || window.confirm('Vorgemerkte Review-Änderungen verwerfen?'))) onClose(); };
     const save = async () => {
@@ -161,6 +191,28 @@ export function FaceMergeDialog({ person, snapshot, jobId, onClose, onSaved }: {
             </div>
             <div className="px-4 py-3"><ReviewImageSizeControl stage="persons" /></div>
             <div className="p-4 overflow-y-auto flex-1 space-y-3">
+                {person && <section className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] p-4" aria-label="Ähnliche Kandidaten">
+                    <div className="mb-3 flex items-center gap-2 text-sm font-medium"><span className="material-icons-round text-base text-emerald-400">auto_awesome</span>Ähnliche Kandidaten</div>
+                    {similarCandidates.length > 0 ? <div className="space-y-2">
+                        {similarCandidates.map(({ pair, candidate }) => <div key={candidate.person_id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border-subtle bg-bg-card p-3">
+                            <PersonExample compact person={candidate} jobId={jobId} analysisId={baseline.analysis_id} />
+                            <div className="min-w-[130px] flex-1">
+                                <p className="text-sm font-medium">{candidate.name || `Person ${candidate.person_id}`} · ID {candidate.person_id}</p>
+                                <p className="text-xs text-text-muted">{candidate.appearances_count} Auftritte · d_cos {pair.distance.toFixed(4)}{pair.suggested ? ' · Vorschlag' : ''}</p>
+                            </div>
+                            <button disabled={!onMerge || saving || hasChanges} onClick={() => setPendingMergeCandidate(candidate.person_id)}
+                                className="rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-50">
+                                In {currentPerson?.name || `Person ${person.person_id}`} zusammenführen
+                            </button>
+                        </div>)}
+                    </div> : <p className="text-sm text-text-muted">Keine ähnlichen Kandidaten vorgeschlagen.</p>}
+                    {hasChanges && <p className="mt-3 text-xs text-text-muted">Speichere oder verwerfe vorgemerkte Trackänderungen, bevor du Personen zusammenführst.</p>}
+                    {pendingMergeCandidate !== null && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-violet-500/30 bg-violet-500/10 p-3" role="alertdialog" aria-label="Zusammenführung bestätigen">
+                        <p className="text-sm">Alle Tracks von <strong>{baseline.persons.find(p => p.person_id === pendingMergeCandidate)?.name || `Person ${pendingMergeCandidate}`}</strong> werden <strong>{currentPerson?.name || `Person ${person.person_id}`}</strong> zugeordnet.</p>
+                        <div className="flex gap-2"><button disabled={saving} onClick={() => setPendingMergeCandidate(null)} className="rounded-lg px-3 py-2 text-sm">Abbrechen</button>
+                            <button disabled={saving || hasChanges} onClick={() => void mergeSimilarCandidate()} className="rounded-lg bg-violet-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Führe zusammen …' : 'Zusammenführen bestätigen'}</button></div>
+                    </div>}
+                </section>}
                 {tracks.map(track => <TrackRow key={track.track_id} track={track} change={pending[track.track_id]} jobId={jobId} analysisId={baseline.analysis_id}
                     onProfile={person ? cropId => void saveProfile(cropId) : undefined} profileCropId={currentPerson?.representative_crop_id} profileDisabled={hasChanges}
                     persons={baseline.persons} disabled={saving} onChoose={() => setPickerTrack(track.track_id)} onEnlarge={setEnlarged}
