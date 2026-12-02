@@ -8,36 +8,6 @@ function similarityBetween(pairs: PersonSimilarity[], first: number, second: num
         || (pair.person_a === second && pair.person_b === first));
 }
 
-function orderedPersons(persons: PersonData[], pairs: PersonSimilarity[]) {
-    const remaining = new Map(persons.map(person => [person.person_id, person]));
-    const ordered: PersonData[] = [];
-
-    while (remaining.size) {
-        if (ordered.length === 0) {
-            const first = [...remaining.values()].sort((a, b) => b.appearances_count - a.appearances_count || a.person_id - b.person_id)[0];
-            if (!first) break;
-            ordered.push(first);
-            remaining.delete(first.person_id);
-            continue;
-        }
-
-        const previous = ordered[ordered.length - 1];
-        if (!previous) break;
-        const nearest = [...remaining.values()].sort((a, b) => {
-            const aPair = similarityBetween(pairs, previous.person_id, a.person_id);
-            const bPair = similarityBetween(pairs, previous.person_id, b.person_id);
-            if (aPair && bPair) return aPair.distance - bPair.distance || a.person_id - b.person_id;
-            if (aPair) return -1;
-            if (bPair) return 1;
-            return b.appearances_count - a.appearances_count || a.person_id - b.person_id;
-        })[0];
-        if (!nearest) break;
-        ordered.push(nearest);
-        remaining.delete(nearest.person_id);
-    }
-    return ordered;
-}
-
 export function PersonManagerDialog({ snapshot, jobId, disabled = false, onClose, onDetails, onMerge }: {
     snapshot: PersonReview;
     jobId: string;
@@ -54,7 +24,8 @@ export function PersonManagerDialog({ snapshot, jobId, disabled = false, onClose
     const [error, setError] = useState('');
     const pairs = snapshot.person_similarities || [];
     const suggestions = pairs.filter(pair => pair.suggested).slice(0, 4);
-    const persons = useMemo(() => orderedPersons(snapshot.persons || [], pairs), [snapshot.persons, pairs]);
+    const persons = useMemo(() => [...(snapshot.persons || [])].sort((a, b) =>
+        b.appearances_count - a.appearances_count || a.person_id - b.person_id), [snapshot.persons]);
     const choices = persons.filter(person => `${person.person_id} ${person.name || ''} ${person.function || ''}`.toLowerCase().includes(query.toLowerCase()));
     const byId = new Map(persons.map(person => [person.person_id, person]));
     const pendingDistance = pendingMerge ? similarityBetween(pairs, pendingMerge.source, pendingMerge.target) : undefined;

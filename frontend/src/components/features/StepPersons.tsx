@@ -99,25 +99,35 @@ function PersonsPanel({ jobId }: { jobId: string }) {
         setManagingAll(false);
         setBusy(true); setError('');
         try {
+            let detailSnapshot = snapshot;
+            if (person && detailSnapshot.person_similarities === undefined) {
+                const similarityResponse = await fetch(`/api/jobs/${jobId}/persons?include_similarities=true`, { cache: 'no-store' });
+                const similarityData = await similarityResponse.json();
+                if (!similarityResponse.ok) throw new Error(similarityData.error || similarityData.detail || 'Ähnlichkeiten konnten nicht berechnet werden.');
+                if (similarityData.version !== detailSnapshot.version) throw new Error('Der Personenstand wurde geändert. Bitte neu laden.');
+                detailSnapshot = { ...detailSnapshot, ...similarityData };
+                setSnapshot(detailSnapshot);
+            }
             const path = person ? `persons/${person.person_id}/tracks` : 'tracks/unassigned';
             const response = await fetch(`/api/jobs/${jobId}/${path}`, { cache: 'no-store' });
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || data.detail || 'Tracks konnten nicht geladen werden.');
-            if (data.version !== snapshot.version) throw new Error('Der Personenstand wurde geändert. Bitte neu laden.');
+            if (data.version !== detailSnapshot.version) throw new Error('Der Personenstand wurde geändert. Bitte neu laden.');
             const tracks = data.tracks as PersonTrack[];
-            setManaging({ person, snapshot: { ...snapshot, tracks, unassigned_tracks: person ? [] : tracks } });
+            setManaging({ person, snapshot: { ...detailSnapshot, tracks, unassigned_tracks: person ? [] : tracks } });
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Tracks konnten nicht geladen werden.');
         } finally {
             setBusy(false);
         }
     };
-    const mutate = async (path: string, method: string, body: Record<string, unknown>) => {
+    const mutate = async (path: string, method: string, body: Record<string, unknown>): Promise<PersonReview | undefined> => {
         const res = await fetch(`/api/jobs/${jobId}/${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || data.detail || 'Änderung konnte nicht gespeichert werden.');
-        if (data.persons) accept(data);
+        if (data.persons) { accept(data); return data as PersonReview; }
         else { setRefresh(n => n + 1); void fetchJobData(jobId, true); }
+        return undefined;
     };
     const remove = async (person: PersonData) => {
         if (!snapshot || !window.confirm(`Person ${person.person_id} löschen? Ihre Tracks bleiben erhalten und werden nicht zugeordnet.`)) return;
@@ -126,13 +136,14 @@ function PersonsPanel({ jobId }: { jobId: string }) {
         catch (err) { setError(err instanceof Error ? err.message : 'Löschen fehlgeschlagen.'); }
         finally { setBusy(false); }
     };
-    const mergePeople = async (source: number, target: number) => {
+    const mergePeopleWithResult = async (source: number, target: number): Promise<PersonReview | undefined> => {
         if (!snapshot) return;
         setBusy(true); setError('');
-        try { await mutate('persons/merge', 'POST', { version: snapshot.version, source_person_id: source, target_person_id: target }); }
+        try { return await mutate('persons/merge', 'POST', { version: snapshot.version, source_person_id: source, target_person_id: target }); }
         catch (err) { setError(err instanceof Error ? err.message : 'Zusammenführen fehlgeschlagen.'); throw err; }
         finally { setBusy(false); }
     };
+    const mergePeople = async (source: number, target: number) => { await mergePeopleWithResult(source, target); };
     const persons = snapshot?.persons || [];
     const filtered = persons;
     const disabled = running || busy || Boolean(error);
@@ -160,7 +171,7 @@ function PersonsPanel({ jobId }: { jobId: string }) {
                 </div></div>
             <p className="text-sm font-medium">Zugeordnete Personen ({persons.length})</p>
             <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-1">
-                {[...filtered].sort((a, b) => b.appearances_count - a.appearances_count).map(person => <article key={person.person_id} aria-label={`Person ${person.person_id}`}
+                {[...filtered].sort((a, b) => b.appearances_count - a.appearances_count || a.person_id - b.person_id).map(person => <article key={person.person_id} aria-label={`Person ${person.person_id}`}
                     className="flex flex-col gap-2 p-3 bg-bg-card border border-border-subtle rounded-lg">
                     <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3">
                         <PersonExample compact key={`${snapshot.analysis_id}:${person.representative_crop_id}`} person={person} jobId={jobId} analysisId={snapshot.analysis_id} />
@@ -178,8 +189,8 @@ function PersonsPanel({ jobId }: { jobId: string }) {
         </>}
         {!running && <button disabled={!jobData?.video_path || busy || !jobData?.person_stages?.tracking_ready} onClick={handleRunPersons} className="w-fit flex items-center gap-2 px-4 py-2 bg-violet-600 text-white rounded-lg disabled:opacity-50"><span className="material-icons-round">search</span>Personenzuordnung ausführen</button>}
         <div className="p-4 bg-bg-card border border-border-subtle rounded-lg text-xs text-text-secondary">Ein Auftritt entspricht dem Zeitintervall eines Tracks. Die automatische Zuordnung ist sofort nutzbar; manuelle Korrekturen sind optional.</div>
-        {editing && <EditPersonDialog person={editing.person} onClose={() => setEditing(null)} onSave={updates => mutate(`persons/${editing.person.person_id}`, 'POST', { ...updates, version: editing.version })} />}
-        {managing && <FaceMergeDialog person={managing.person} snapshot={managing.snapshot} jobId={jobId} onClose={() => setManaging(null)} onSaved={accept} />}
+        {editing && <EditPersonDialog person={editing.person} onClose={() => setEditing(null)} onSave={async updates => { await mutate(`persons/${editing.person.person_id}`, 'POST', { ...updates, version: editing.version }); }} />}
+        {managing && <FaceMergeDialog person={managing.person} snapshot={managing.snapshot} jobId={jobId} onClose={() => setManaging(null)} onSaved={accept} onMerge={mergePeopleWithResult} />}
         {managingAll && snapshot && <PersonManagerDialog snapshot={snapshot} jobId={jobId} disabled={busy || Boolean(error)}
             onClose={() => setManagingAll(false)} onMerge={mergePeople} onDetails={person => void openTrackManagement(person)} />}
     </div>;
