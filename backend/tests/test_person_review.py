@@ -204,9 +204,15 @@ def test_api_defers_person_similarities_until_requested(api):
 
 def test_api_crop_routes(api):
     client, _, _ = api
-    assert client.get("/api/jobs/job/persons/1/tracks").json()["tracks"][0]["track_id"] == 1
-    assert len(client.get("/api/jobs/job/tracks/unassigned").json()["tracks"]) == 2
-    assert len(client.get("/api/jobs/job/tracks/1/crops?limit=999").json()["crops"]) == 1
+    assigned_track = client.get("/api/jobs/job/persons/1/tracks").json()["tracks"][0]
+    assert assigned_track["track_id"] == 1
+    assert "start_frame" not in assigned_track and "end_frame" not in assigned_track
+    unassigned_tracks = client.get("/api/jobs/job/tracks/unassigned").json()["tracks"]
+    assert len(unassigned_tracks) == 2
+    assert all("start_frame" not in track and "end_frame" not in track for track in unassigned_tracks)
+    crops = client.get("/api/jobs/job/tracks/1/crops?limit=999").json()["crops"]
+    assert len(crops) == 1
+    assert "frame_number" in crops[0]
     assert len(client.get("/api/jobs/job/tracks/4/crops").json()["crops"]) == 8
     assert client.get("/api/jobs/job/person-crops/1").content == b"test-jpeg"
     assert client.get("/api/jobs/job/person-crops/1?analysis_id=old").status_code == 409
@@ -220,7 +226,7 @@ def test_api_database_failure_does_not_lose_correction(api):
     response = client.post("/api/jobs/job/track-assignments", json={"version": first["version"], "changes": [{"track_id": 1, "action": "unassign"}]})
     assert response.status_code == 200
     assert response.json()["database_sync"] == "pending"
-    assert client.get("/api/jobs/job/persons").json()["revision"] == 2
+    assert client.get("/api/jobs/job/persons").json()["version"] == response.json()["version"]
 
 
 def test_concurrent_saves_have_one_winner_and_running_job_rejects(api):

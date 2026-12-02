@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useJob } from '../../hooks/useJob';
 import { FaceMergeDialog, PersonExample } from './FaceMergeDialog';
 import { PersonManagerDialog } from './PersonManagerDialog';
-import type { PersonData, PersonReview } from '../../types';
+import type { PersonData, PersonReview, PersonTrack } from '../../types';
 export type { PersonData } from '../../types';
 
 function timestamp(seconds: number | undefined): string {
@@ -58,7 +58,7 @@ function PersonsPanel({ jobId }: { jobId: string }) {
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || data.detail || 'Personen konnten nicht geladen werden.');
                 setSnapshot(previous => {
-                    const next: PersonReview = { tracks: [], unassigned_tracks: [], version: '', analysis_id: '', revision: 0, review_available: false, ...data };
+                    const next: PersonReview = { tracks: [], unassigned_tracks: [], version: '', analysis_id: '', review_available: false, ...data };
                     if (next.person_similarities === undefined && previous?.version === next.version
                         && previous.person_similarities !== undefined) {
                         next.person_similarities = previous.person_similarities;
@@ -90,6 +90,24 @@ function PersonsPanel({ jobId }: { jobId: string }) {
             setManagingAll(true);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Ähnlichkeiten konnten nicht berechnet werden.');
+        } finally {
+            setBusy(false);
+        }
+    };
+    const openTrackManagement = async (person: PersonData | null) => {
+        if (!snapshot) return;
+        setManagingAll(false);
+        setBusy(true); setError('');
+        try {
+            const path = person ? `persons/${person.person_id}/tracks` : 'tracks/unassigned';
+            const response = await fetch(`/api/jobs/${jobId}/${path}`, { cache: 'no-store' });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || data.detail || 'Tracks konnten nicht geladen werden.');
+            if (data.version !== snapshot.version) throw new Error('Der Personenstand wurde geändert. Bitte neu laden.');
+            const tracks = data.tracks as PersonTrack[];
+            setManaging({ person, snapshot: { ...snapshot, tracks, unassigned_tracks: person ? [] : tracks } });
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Tracks konnten nicht geladen werden.');
         } finally {
             setBusy(false);
         }
@@ -133,12 +151,12 @@ function PersonsPanel({ jobId }: { jobId: string }) {
         {(notice || snapshot?.warning) && <p role="status" className="text-sm text-text-secondary">{notice || snapshot?.warning}</p>}
         {loading && !running && <p className="text-sm text-text-muted">Lade Personendaten …</p>}
         {snapshot && !running && <>
-            <div className="flex items-center justify-between flex-wrap gap-3"><span className="text-sm font-medium">{persons.length} Personen · {snapshot.tracks.length} Tracks</span>
+            <div className="flex items-center justify-between flex-wrap gap-3"><span className="text-sm font-medium">{persons.length} Personen · {snapshot.tracks_count ?? snapshot.tracks?.length ?? 0} Tracks</span>
                 <div className="flex flex-wrap gap-2">
                 <button onClick={() => void openManagingAll()} disabled={disabled || !snapshot.review_available || persons.length === 0}
                     className="flex items-center gap-2 px-3 py-2 bg-violet-600 text-white rounded-lg text-sm disabled:opacity-50"><span className="material-icons-round text-base">dashboard</span>Personen verwalten</button>
-                {snapshot.review_available && <button onClick={() => setManaging({ person: null, snapshot })} disabled={disabled}
-                    className="px-3 py-2 bg-bg-card border border-border-subtle rounded-lg text-sm disabled:opacity-50">Nicht zugeordnete Tracks ({snapshot.unassigned_tracks.length})</button>}
+                {snapshot.review_available && <button onClick={() => void openTrackManagement(null)} disabled={disabled}
+                    className="px-3 py-2 bg-bg-card border border-border-subtle rounded-lg text-sm disabled:opacity-50">Nicht zugeordnete Tracks ({snapshot.unassigned_tracks_count ?? snapshot.unassigned_tracks?.length ?? 0})</button>}
                 </div></div>
             <p className="text-sm font-medium">Zugeordnete Personen ({persons.length})</p>
             <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-1">
@@ -150,7 +168,7 @@ function PersonsPanel({ jobId }: { jobId: string }) {
                         <div className="flex items-center flex-wrap gap-1"><div className="text-xs text-text-muted mr-2 text-right"><div>{person.appearances_count} Auftritte</div>
                             <div>{timestamp(person.first_seen_ts)}–{timestamp(person.last_seen_ts)}</div></div>
                             <button disabled={disabled} onClick={() => setEditing({ person, version: snapshot.version })} title="Bearbeiten" aria-label={`Person ${person.person_id} bearbeiten`} className="p-1.5 rounded-lg hover:bg-bg-surface"><span className="material-icons-round text-sm">edit</span></button>
-                            <button disabled={disabled || !snapshot.review_available} onClick={() => setManaging({ person, snapshot })} title="Tracks verwalten" aria-label={`Tracks von Person ${person.person_id} verwalten`} className="p-1.5 rounded-lg hover:bg-bg-surface"><span className="material-icons-round text-sm">view_list</span></button>
+                            <button disabled={disabled || !snapshot.review_available} onClick={() => void openTrackManagement(person)} title="Tracks verwalten" aria-label={`Tracks von Person ${person.person_id} verwalten`} className="p-1.5 rounded-lg hover:bg-bg-surface"><span className="material-icons-round text-sm">view_list</span></button>
                             <button disabled={disabled} onClick={() => void remove(person)} title="Person löschen" aria-label={`Person ${person.person_id} löschen`} className="p-1.5 rounded-lg hover:bg-bg-surface"><span className="material-icons-round text-sm">delete</span></button>
                         </div>
                     </div>
@@ -163,10 +181,7 @@ function PersonsPanel({ jobId }: { jobId: string }) {
         {editing && <EditPersonDialog person={editing.person} onClose={() => setEditing(null)} onSave={updates => mutate(`persons/${editing.person.person_id}`, 'POST', { ...updates, version: editing.version })} />}
         {managing && <FaceMergeDialog person={managing.person} snapshot={managing.snapshot} jobId={jobId} onClose={() => setManaging(null)} onSaved={accept} />}
         {managingAll && snapshot && <PersonManagerDialog snapshot={snapshot} jobId={jobId} disabled={busy || Boolean(error)}
-            onClose={() => setManagingAll(false)} onMerge={mergePeople} onDetails={person => {
-                setManagingAll(false);
-                setManaging({ person, snapshot });
-            }} />}
+            onClose={() => setManagingAll(false)} onMerge={mergePeople} onDetails={person => void openTrackManagement(person)} />}
     </div>;
 }
 

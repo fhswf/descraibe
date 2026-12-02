@@ -123,7 +123,7 @@ export function FaceMergeDialog({ person, snapshot, jobId, onClose, onSaved }: {
     const [enlarged, setEnlarged] = useState<PersonCrop | null>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
-    const tracks = baseline.tracks.filter(t => !t.excluded && t.person_id === (person?.person_id ?? null));
+    const tracks = (baseline.tracks ?? []).filter(t => !t.excluded && t.person_id === (person?.person_id ?? null));
     const changes = Object.values(pending);
     const faceExclusions = Object.entries(exclusions).map(([faceId, excluded]) => ({ face_id: Number(faceId), excluded }));
     const hasChanges = changes.length + faceExclusions.length > 0;
@@ -186,7 +186,7 @@ export function FaceMergeDialog({ person, snapshot, jobId, onClose, onSaved }: {
         </div>
         {pickerTrack !== null && <PersonPicker persons={baseline.persons} jobId={jobId} analysisId={baseline.analysis_id} title={`Track ${pickerTrack} zuweisen`} onClose={() => setPickerTrack(null)} onChoose={target => {
             const tid = pickerTrack;
-            const original = baseline.tracks.find(t => t.track_id === tid)?.person_id;
+            const original = baseline.tracks?.find(t => t.track_id === tid)?.person_id;
             setPending(prev => {
                 const next = { ...prev };
                 if (target === original) delete next[tid];

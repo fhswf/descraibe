@@ -99,17 +99,26 @@ def test_current_person_edits_survive_job_cache_clear(current_api, operation):
     expected = response.json()
     sm._STORE.clear()
     restored = client.get("/api/jobs/job/persons").json()
-    assert restored["persons"] == expected["persons"]
-    assert restored["unassigned_tracks"] == expected["unassigned_tracks"]
+    assert restored["version"] == expected["version"]
+    assert [p["person_id"] for p in restored["persons"]] == [p["person_id"] for p in expected["persons"]]
+    assert all(set(person) <= {"person_id", "name", "function", "appearances_count", "first_seen_ts",
+                               "last_seen_ts", "representative_crop_id", "profile_crop_id"}
+               for person in restored["persons"])
+    assert "tracks" not in restored and "unassigned_tracks" not in restored
+    assert not {"revision", "tracking_ready", "identities_ready", "database_sync"} & restored.keys()
+    assert restored["tracks_count"] == len(expected["tracks"])
+    assert restored["unassigned_tracks_count"] == len(expected["unassigned_tracks"])
     if operation == "metadata":
         assert restored["persons"][0]["name"] == "Anna neu"
         assert restored["persons"][0]["function"] == "Moderatorin"
     elif operation == "merge":
         assert len(restored["persons"]) == 1
-        assert restored["persons"][0]["track_ids"] == [1, 2, 3]
+        tracks = client.get(f"/api/jobs/job/persons/{restored['persons'][0]['person_id']}/tracks").json()["tracks"]
+        assert [track["track_id"] for track in tracks] == [1, 2, 3]
     else:
         assert [p["person_id"] for p in restored["persons"]] == [2]
-        assert {t["track_id"] for t in restored["unassigned_tracks"]} == {1, 2, 4, 5}
+        tracks = client.get("/api/jobs/job/tracks/unassigned").json()["tracks"]
+        assert {track["track_id"] for track in tracks} == {1, 2, 4, 5}
 
 
 @pytest.mark.parametrize("method,path,body", [
