@@ -226,7 +226,7 @@ def test_api_database_failure_does_not_lose_correction(api):
     response = client.post("/api/jobs/job/track-assignments", json={"version": first["version"], "changes": [{"track_id": 1, "action": "unassign"}]})
     assert response.status_code == 200
     assert response.json()["database_sync"] == "pending"
-    assert client.get("/api/jobs/job/persons").json()["revision"] == 2
+    assert client.get("/api/jobs/job/persons").json()["version"] == response.json()["version"]
 
 
 def test_concurrent_saves_have_one_winner_and_running_job_rejects(api):

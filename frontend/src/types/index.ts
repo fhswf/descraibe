@@ -185,10 +185,10 @@ export interface PersonCrop {
 }
 
 export interface PersonReview {
-  persons: PersonData[]; tracks: PersonTrack[]; unassigned_tracks: PersonTrack[];
+  persons: PersonData[]; tracks?: PersonTrack[]; unassigned_tracks?: PersonTrack[];
   tracks_count?: number; unassigned_tracks_count?: number;
   person_similarities?: PersonSimilarity[];
-  version: string; analysis_id: string; revision: number; review_available: boolean; warning?: string;
+  version: string; analysis_id: string; review_available: boolean; warning?: string;
   excluded_face_observations: number[];
   tracking_ready?: boolean; identities_ready?: boolean; identities_stale?: boolean;
 }

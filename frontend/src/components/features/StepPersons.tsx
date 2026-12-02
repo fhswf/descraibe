@@ -58,7 +58,7 @@ function PersonsPanel({ jobId }: { jobId: string }) {
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || data.detail || 'Personen konnten nicht geladen werden.');
                 setSnapshot(previous => {
-                    const next: PersonReview = { tracks: [], unassigned_tracks: [], version: '', analysis_id: '', revision: 0, review_available: false, ...data };
+                    const next: PersonReview = { tracks: [], unassigned_tracks: [], version: '', analysis_id: '', review_available: false, ...data };
                     if (next.person_similarities === undefined && previous?.version === next.version
                         && previous.person_similarities !== undefined) {
                         next.person_similarities = previous.person_similarities;
@@ -151,12 +151,12 @@ function PersonsPanel({ jobId }: { jobId: string }) {
         {(notice || snapshot?.warning) && <p role="status" className="text-sm text-text-secondary">{notice || snapshot?.warning}</p>}
         {loading && !running && <p className="text-sm text-text-muted">Lade Personendaten …</p>}
         {snapshot && !running && <>
-            <div className="flex items-center justify-between flex-wrap gap-3"><span className="text-sm font-medium">{persons.length} Personen · {snapshot.tracks_count ?? snapshot.tracks.length} Tracks</span>
+            <div className="flex items-center justify-between flex-wrap gap-3"><span className="text-sm font-medium">{persons.length} Personen · {snapshot.tracks_count ?? snapshot.tracks?.length ?? 0} Tracks</span>
                 <div className="flex flex-wrap gap-2">
                 <button onClick={() => void openManagingAll()} disabled={disabled || !snapshot.review_available || persons.length === 0}
                     className="flex items-center gap-2 px-3 py-2 bg-violet-600 text-white rounded-lg text-sm disabled:opacity-50"><span className="material-icons-round text-base">dashboard</span>Personen verwalten</button>
                 {snapshot.review_available && <button onClick={() => void openTrackManagement(null)} disabled={disabled}
-                    className="px-3 py-2 bg-bg-card border border-border-subtle rounded-lg text-sm disabled:opacity-50">Nicht zugeordnete Tracks ({snapshot.unassigned_tracks_count ?? snapshot.unassigned_tracks.length})</button>}
+                    className="px-3 py-2 bg-bg-card border border-border-subtle rounded-lg text-sm disabled:opacity-50">Nicht zugeordnete Tracks ({snapshot.unassigned_tracks_count ?? snapshot.unassigned_tracks?.length ?? 0})</button>}
                 </div></div>
             <p className="text-sm font-medium">Zugeordnete Personen ({persons.length})</p>
             <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-1">

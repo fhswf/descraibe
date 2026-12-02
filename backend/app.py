@@ -1704,18 +1704,19 @@ def get_persons(job_id: str, include_similarities: bool = False):
             "persons": [{key: person[key] for key in person_fields if key in person} for person in result["persons"]],
             # The page only needs counts. Full tracks are fetched from the dedicated
             # per-person/unassigned endpoints when the user opens track management.
-            "tracks": [],
-            "unassigned_tracks": [],
             "tracks_count": len(result["tracks"]),
             "unassigned_tracks_count": len(result["unassigned_tracks"]),
             **{key: value for key, value in result.items() if key in (
-                "version", "analysis_id", "revision", "review_available", "excluded_face_observations",
-                "tracking_ready", "identities_ready", "identities_stale",
+                "version", "analysis_id", "review_available", "excluded_face_observations", "identities_stale",
             )},
         }
         if include_similarities:
             summary["person_similarities"] = result["person_similarities"]
-        return _review_response(job_id, summary)
+        response = _review_response(job_id, summary)
+        # The browser surfaces a warning when sync fails, but does not consume
+        # the internal sync status value.
+        response.pop("database_sync", None)
+        return response
 
     return {"persons": []}
 

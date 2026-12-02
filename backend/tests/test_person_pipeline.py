@@ -104,7 +104,8 @@ def test_current_person_edits_survive_job_cache_clear(current_api, operation):
     assert all(set(person) <= {"person_id", "name", "function", "appearances_count", "first_seen_ts",
                                "last_seen_ts", "representative_crop_id", "profile_crop_id"}
                for person in restored["persons"])
-    assert restored["tracks"] == [] and restored["unassigned_tracks"] == []
+    assert "tracks" not in restored and "unassigned_tracks" not in restored
+    assert not {"revision", "tracking_ready", "identities_ready", "database_sync"} & restored.keys()
     assert restored["tracks_count"] == len(expected["tracks"])
     assert restored["unassigned_tracks_count"] == len(expected["unassigned_tracks"])
     if operation == "metadata":
