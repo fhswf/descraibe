@@ -204,9 +204,15 @@ def test_api_defers_person_similarities_until_requested(api):
 
 def test_api_crop_routes(api):
     client, _, _ = api
-    assert client.get("/api/jobs/job/persons/1/tracks").json()["tracks"][0]["track_id"] == 1
-    assert len(client.get("/api/jobs/job/tracks/unassigned").json()["tracks"]) == 2
-    assert len(client.get("/api/jobs/job/tracks/1/crops?limit=999").json()["crops"]) == 1
+    assigned_track = client.get("/api/jobs/job/persons/1/tracks").json()["tracks"][0]
+    assert assigned_track["track_id"] == 1
+    assert "start_frame" not in assigned_track and "end_frame" not in assigned_track
+    unassigned_tracks = client.get("/api/jobs/job/tracks/unassigned").json()["tracks"]
+    assert len(unassigned_tracks) == 2
+    assert all("start_frame" not in track and "end_frame" not in track for track in unassigned_tracks)
+    crops = client.get("/api/jobs/job/tracks/1/crops?limit=999").json()["crops"]
+    assert len(crops) == 1
+    assert "frame_number" in crops[0]
     assert len(client.get("/api/jobs/job/tracks/4/crops").json()["crops"]) == 8
     assert client.get("/api/jobs/job/person-crops/1").content == b"test-jpeg"
     assert client.get("/api/jobs/job/person-crops/1?analysis_id=old").status_code == 409

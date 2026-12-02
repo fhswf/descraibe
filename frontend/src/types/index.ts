@@ -151,8 +151,8 @@ export interface Person {
 
 export interface PersonData {
   person_id: number; name?: string; function?: string;
-  track_ids: number[];
-  appearances: Array<{ start_s: number; end_s: number }>;
+  track_ids?: number[];
+  appearances?: Array<{ start_s: number; end_s: number }>;
   appearances_count: number; first_seen_ts: number; last_seen_ts: number;
   representative_crop?: string | null; representative_crop_id?: number | null;
   profile_crop_id?: number | null;
@@ -169,10 +169,10 @@ export interface PersonSimilarity {
 export interface PersonTrack {
   excluded?: boolean;
   source_track_id?: number; is_split?: boolean;
-  track_id: number; scene_id: number; person_id: number | null; original_person_id: number | null;
-  start_s: number; end_s: number; crop_count: number;
-  start_frame: number | null; end_frame: number | null;
-  facemoe_observation_count: number; review_observation_count: number;
+  track_id: number; scene_id: number; person_id: number | null; original_person_id?: number | null;
+  start_s: number; end_s: number; crop_count?: number;
+  start_frame?: number | null; end_frame?: number | null;
+  facemoe_observation_count?: number; review_observation_count: number;
   review_mode: 'facemoe' | 'retinaface' | 'fallback';
 }
 
@@ -186,6 +186,7 @@ export interface PersonCrop {
 
 export interface PersonReview {
   persons: PersonData[]; tracks: PersonTrack[]; unassigned_tracks: PersonTrack[];
+  tracks_count?: number; unassigned_tracks_count?: number;
   person_similarities?: PersonSimilarity[];
   version: string; analysis_id: string; revision: number; review_available: boolean; warning?: string;
   excluded_face_observations: number[];

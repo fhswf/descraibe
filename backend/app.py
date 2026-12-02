@@ -1675,7 +1675,7 @@ def save_face_review(job_id: str, body: dict = Body(...)):
 
 @app.get("/api/jobs/{job_id}/persons")
 def get_persons(job_id: str, include_similarities: bool = False):
-    """Return the persons DataFrame for a job."""
+    """Return a compact person list; track details are loaded when a dialog opens."""
     job = sm.get_job(job_id)
     if not job:
         return JSONResponse({"error": ERR_UNKNOWN_JOB}, status_code=404)
@@ -1685,15 +1685,37 @@ def get_persons(job_id: str, include_similarities: bool = False):
     if job.get("person_review_error"):
         return JSONResponse({"error": job["person_review_error"]}, status_code=409)
     if job.get("person_review"):
-        try:
-            result = review_state.current(job["job_dir"], include_similarities=include_similarities)
-        except review_artifacts.ReviewError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        # get_job() refreshes this projection when the artifact signature changes.
+        # Reuse it for normal list loads instead of parsing the tracking and crop
+        # artifacts a second time. Similarities remain an explicit, on-demand cost.
+        result = job["person_review"]
+        if include_similarities:
+            try:
+                result = review_state.current(job["job_dir"], include_similarities=True)
+            except review_artifacts.ReviewError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=exc.status)
         if result["version"] != job["person_review"].get("version"):
             return JSONResponse({"error": "Der Personenstand wurde geändert. Bitte neu laden."}, status_code=409)
-        if not include_similarities:
-            result.pop("person_similarities", None)
-        return _review_response(job_id, {k: v for k, v in result.items() if k != "faces"})
+        person_fields = (
+            "person_id", "name", "function", "appearances_count", "first_seen_ts",
+            "last_seen_ts", "representative_crop_id", "profile_crop_id",
+        )
+        summary = {
+            "persons": [{key: person[key] for key in person_fields if key in person} for person in result["persons"]],
+            # The page only needs counts. Full tracks are fetched from the dedicated
+            # per-person/unassigned endpoints when the user opens track management.
+            "tracks": [],
+            "unassigned_tracks": [],
+            "tracks_count": len(result["tracks"]),
+            "unassigned_tracks_count": len(result["unassigned_tracks"]),
+            **{key: value for key, value in result.items() if key in (
+                "version", "analysis_id", "revision", "review_available", "excluded_face_observations",
+                "tracking_ready", "identities_ready", "identities_stale",
+            )},
+        }
+        if include_similarities:
+            summary["person_similarities"] = result["person_similarities"]
+        return _review_response(job_id, summary)
 
     return {"persons": []}
 
@@ -1749,13 +1771,25 @@ def get_person_tracks(job_id: str, person_id: int):
     result = _review_job(job_id)["person_review"]
     if not any(p["person_id"] == person_id for p in result["persons"]):
         raise HTTPException(404, "Person nicht gefunden.")
-    return {"tracks": [t for t in result["tracks"] if t["person_id"] == person_id], "version": result["version"]}
+    return {
+        "tracks": [_person_review_track(t) for t in result["tracks"] if t["person_id"] == person_id],
+        "version": result["version"],
+    }
 
 
 @app.get("/api/jobs/{job_id}/tracks/unassigned")
 def get_unassigned_tracks(job_id: str):
     result = _review_job(job_id)["person_review"]
-    return {"tracks": result["unassigned_tracks"], "version": result["version"]}
+    return {"tracks": [_person_review_track(t) for t in result["unassigned_tracks"]], "version": result["version"]}
+
+
+def _person_review_track(track: dict) -> dict:
+    """Fields used by person track dialogs; frame bounds are internal to tracking."""
+    fields = (
+        "track_id", "source_track_id", "scene_id", "is_split", "excluded", "person_id",
+        "start_s", "end_s", "review_observation_count", "review_mode",
+    )
+    return {key: track[key] for key in fields if key in track}
 
 
 @app.get("/api/jobs/{job_id}/tracks/{track_id}/crops")
