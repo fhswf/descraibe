@@ -26,10 +26,7 @@ const phaseLabels: Record<string, string> = {
 };
 
 export function GlobalProgress() {
-    const { jobId, progressData, setProgressData } = useJob();
-    const [cancelPending, setCancelPending] = useState(false);
-    const [cancelError, setCancelError] = useState('');
-    const [hiddenStep, setHiddenStep] = useState<string | null>(null);
+    const { progressData, setProgressData } = useJob();
 
     const entries = Object.entries(progressData ?? {}).filter(([, data]) => data !== null) as [string, ProgressEntry][];
     const activeEntries = entries.filter(([, data]) => data.status !== 'cancelled');
@@ -47,10 +44,6 @@ export function GlobalProgress() {
         return () => window.clearTimeout(timeout);
     }, [stepName, progress?.status, setProgressData]);
 
-    useEffect(() => {
-        if (!progress || (hiddenStep && hiddenStep !== stepName)) setHiddenStep(null);
-    }, [progress, hiddenStep, stepName]);
-
     const isComplete = Boolean(progress && progress.status !== 'cancelled' && progress.status !== 'cancelling'
         && progress.phase === 'complete');
     useEffect(() => {
@@ -65,7 +58,16 @@ export function GlobalProgress() {
         return () => window.clearTimeout(timeout);
     }, [stepName, progress, isComplete, setProgressData]);
 
-    if (!stepName || !progress || hiddenStep === stepName) return null;
+    if (!stepName || !progress) return null;
+
+    return <GlobalProgressCard key={stepName} stepName={stepName} progress={progress} />;
+}
+
+function GlobalProgressCard({ stepName, progress }: { stepName: string; progress: ProgressEntry }) {
+    const { jobId, setProgressData } = useJob();
+    const [cancelPending, setCancelPending] = useState(false);
+    const [cancelError, setCancelError] = useState('');
+    const [hidden, setHidden] = useState(false);
 
     const label = stepLabels[stepName as StepName] ?? 'Fortschritt';
     const workers = progress.workers;
@@ -107,6 +109,8 @@ export function GlobalProgress() {
     const canCancel = Boolean(jobId && ['tracking', 'identities', 'attributes'].includes(stepName)
         && progress.status !== 'cancelling' && progress.status !== 'cancelled'
         && progress.phase !== 'publishing' && progress.phase !== 'complete');
+
+    if (hidden) return null;
 
     const cancel = async () => {
         if (!jobId || !canCancel || cancelPending) return;
@@ -152,7 +156,7 @@ export function GlobalProgress() {
                             disabled={cancelPending}
                             className="px-2.5 py-1 text-xs font-semibold rounded-md border border-red-500/50 text-red-400 hover:bg-red-500/10 disabled:opacity-50"
                         >{cancelPending ? 'Wird abgebrochen …' : 'Abbrechen'}</button>}
-                        <button type="button" onClick={() => setHiddenStep(stepName)} aria-label="Fortschritt ausblenden"
+                        <button type="button" onClick={() => setHidden(true)} aria-label="Fortschritt ausblenden"
                             className="px-1.5 py-1 text-sm text-text-muted hover:text-text-primary">✕</button>
                     </div>
                 </div>
