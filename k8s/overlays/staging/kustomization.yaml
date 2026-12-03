@@ -24,9 +24,9 @@ resources:
 # with the immutable sha-* tag that it just built and commits the change.
 images:
   - name: ghcr.io/fhswf/descraibe/audiodeskription-backend
-    newTag: sha-3980339
+    newTag: sha-1ef4b5e
   - name: ghcr.io/fhswf/descraibe/audiodeskription-frontend
-    newTag: sha-3980339
+    newTag: sha-1ef4b5e
 
 patches:
   - target:
