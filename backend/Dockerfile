@@ -53,6 +53,17 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && uv pip install --break-system-packages --requirements /tmp/requirements-runtime.txt \
     && rm /tmp/requirements-runtime.txt
 
+# CTranslate2 (used by faster-whisper) currently requires CUDA 12 libraries,
+# while the PyTorch base image above provides CUDA 13. Keep both runtimes and
+# register the CUDA 12 wheel libraries with the dynamic loader.
+RUN uv pip install --break-system-packages \
+      "nvidia-cublas-cu12>=12,<13" \
+      "nvidia-cudnn-cu12>=9,<10" \
+    && python -c 'import nvidia.cublas.lib as cublas, nvidia.cudnn.lib as cudnn; print(cublas.__path__[0]); print(cudnn.__path__[0])' \
+      > /etc/ld.so.conf.d/faster-whisper-cuda.conf \
+    && ldconfig \
+    && python -c 'import ctypes; ctypes.CDLL("libcublas.so.12"); ctypes.CDLL("libcudnn.so.9")'
+
 # Copy the backend source
 COPY backend ./backend
 

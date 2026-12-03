@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import threading
 from pathlib import Path
@@ -20,6 +21,17 @@ import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+
+def _is_missing_cuda_runtime_library(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return any(
+        library in message
+        for library in ("libcublas.so.12", "libcudnn.so.9")
+    ) and any(
+        marker in message
+        for marker in ("not found", "cannot be loaded", "cannot open shared object")
+    )
 
 
 # ── SRT time helper ────────────────────────────────────────────────────────────
@@ -365,7 +377,18 @@ def transcribe(
             hw_device = "cpu"
             hw_compute = compute_type
 
-        model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
+        try:
+            model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
+        except Exception as exc:
+            if hw_device != "cuda" or not _is_missing_cuda_runtime_library(exc):
+                raise
+            logger.warning(
+                "Whisper CUDA runtime library is unavailable; retrying job on CPU",
+                exc_info=True,
+            )
+            hw_device = "cpu"
+            hw_compute = compute_type
+            model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
 
         if progress_cb:
             progress_cb("Transcribing…")
@@ -379,20 +402,42 @@ def transcribe(
             use_silero_gate,
             silero_intervals_source,
         )
-        try:
-            segments, info = model.transcribe(audio_samples, **kwargs)
-        except TypeError as exc:
-            # Some faster-whisper versions expect clip_timestamps as list of tuples
-            if "clip_timestamps" in kwargs and "tuple" in str(exc).lower():
+        def transcribe_segments(active_model):
+            try:
+                generated_segments, info = active_model.transcribe(audio_samples, **kwargs)
+            except TypeError as exc:
+                # Some faster-whisper versions expect clip_timestamps as list of tuples
+                if "clip_timestamps" not in kwargs or "tuple" not in str(exc).lower():
+                    raise
                 if silero_intervals:
                     kwargs["clip_timestamps"] = silero_intervals
                 elif win_start is not None and win_end is not None:
                     kwargs["clip_timestamps"] = [(win_start, win_end)]
                 else:
                     kwargs.pop("clip_timestamps", None)
-                segments, info = model.transcribe(audio_samples, **kwargs)
-            else:
+                generated_segments, info = active_model.transcribe(audio_samples, **kwargs)
+            # CTranslate2 decodes lazily. Prime once so missing CUDA libraries
+            # are caught here, while leaving the remaining segments streamed.
+            segment_iterator = iter(generated_segments)
+            try:
+                first_segment = next(segment_iterator)
+            except StopIteration:
+                return iter(()), info
+            return itertools.chain((first_segment,), segment_iterator), info
+
+        try:
+            segments, info = transcribe_segments(model)
+        except Exception as exc:
+            if hw_device != "cuda" or not _is_missing_cuda_runtime_library(exc):
                 raise
+            logger.warning(
+                "Whisper CUDA runtime library failed during decoding; retrying job on CPU",
+                exc_info=True,
+            )
+            hw_device = "cpu"
+            hw_compute = compute_type
+            model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
+            segments, info = transcribe_segments(model)
 
     # ── Collect rows ──────────────────────────────────────────────────────
     rows = []

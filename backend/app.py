@@ -54,7 +54,17 @@ from db.store import DataStore
 app = FastAPI(title="Audiodeskription API", docs_url=None)
 
 ERR_UNKNOWN_JOB = "Unknown job"
+
+# Uvicorn's production startup does not call main(). Configure a backend
+# stderr handler when none exists, then make job logging available to workers.
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+
+# The production container starts this module through Uvicorn rather than
+# main(), so install the per-job handler during app import as well.
+sm.setup_job_logging()
 
 
 @app.middleware("http")
@@ -1007,6 +1017,7 @@ def run_vad(job_id: str, body: dict = Body(default={})):
                 "pauses": pauses_df.to_dict(orient="records"),
             })
         except Exception as exc:
+            logger.exception("VAD worker failed for job %s", job_id)
             sm.set_status(job_id, "error", str(exc))
             _push(job_id, "error", {"step": "vad", "message": str(exc)})
 
@@ -1101,6 +1112,7 @@ def run_transcribe(job_id: str, body: dict = Body(default={})):
                 "segments": seg_df.to_dict(orient="records"),
             })
         except Exception as exc:
+            logger.exception("Transcription worker failed for job %s", job_id)
             sm.set_status(job_id, "error", str(exc))
             _push(job_id, "error", {"step": "transcribe", "message": str(exc)})
 
@@ -1190,6 +1202,7 @@ def run_slots(job_id: str, body: dict = Body(default={})):
                 "quality": qr,
             })
         except Exception as exc:
+            logger.exception("Slot generation worker failed for job %s", job_id)
             sm.set_status(job_id, "error", str(exc))
             _push(job_id, "error", {"step": "slots", "message": str(exc)})
 
@@ -1293,6 +1306,7 @@ def run_images(job_id: str, body: dict = Body(default={})):
                 "slot_map": slot_map_df.to_dict(orient="records"),
             })
         except Exception as exc:
+            logger.exception("Image extraction worker failed for job %s", job_id)
             sm.set_status(job_id, "error", str(exc))
             _push(job_id, "error", {"step": "images", "message": str(exc)})
 
@@ -1333,6 +1347,7 @@ def run_attribute_stage(job_id: str, body: dict = Body(default={})):
         except WorkCancelled:
             _finish_person_cancellation(job_id, 'attributes', progress)
         except Exception as exc:
+            logger.exception("Attribute analysis worker failed for job %s", job_id)
             sm.update_job(job_id, persons_analysis_running=False, persons_phase=None)
             sm.set_status(job_id, 'error', str(exc))
             _push(job_id, 'error', {'step': 'attributes', 'message': str(exc)})
@@ -1538,6 +1553,7 @@ def _start_person_stage(job_id: str, phase: str, body: dict | None = None):
         except WorkCancelled:
             _finish_person_cancellation(job_id, phase, progress)
         except Exception as exc:
+            logger.exception("%s worker failed for job %s", phase, job_id)
             sm.update_job(job_id, persons_analysis_running=False, persons_phase=None)
             sm.set_status(job_id, "error", str(exc))
             _push(job_id, "error", {"step": phase, "message": str(exc)})
@@ -1869,6 +1885,7 @@ def run_gpt(job_id: str, body: dict = Body(default={})):
                 "records": records,
             })
         except Exception as exc:
+            logger.exception("GPT generation worker failed for job %s", job_id)
             sm.set_status(job_id, "error", str(exc))
             _push(job_id, "error", {"step": "gpt", "message": str(exc)})
 
@@ -2083,6 +2100,7 @@ def run_tts_export(job_id: str, body: dict = Body(default={})):
             })
             
         except Exception as exc:
+            logger.exception("TTS export worker failed for job %s", job_id)
             sm.set_status(job_id, "error", str(exc))
             _push(job_id, "error", {"step": "tts", "message": str(exc)})
             
