@@ -106,3 +106,33 @@ class TestPersonsContext:
         assert "Weitere Regel." in cleaned_system
         assert "KONTEXT: PERSONEN IM SLOT" not in cleaned_user
         assert "Einleitung." in cleaned_user and "Ende." in cleaned_user
+
+    def test_replaces_persisted_notebook_template_and_keeps_custom_tail(self):
+        from backend.pipeline.gpt_description import _strip_legacy_person_prompt_sections
+
+        legacy_prompt = """Hier ist deine Aufgabe für die Sprechpause von {Start} bis {Ende} ({Sprechpause:.2f}s).
+
+---
+REGELN FÜR AUDIODESKRIPTION:
+{ADRegeln}
+---
+KONTEXT: SPRECHERTEXT (NICHT WIEDERHOLEN!):
+{Transkript}
+---
+KONTEXT: GEDÄCHTNIS (NICHT WIEDERHOLEN!):
+{Gedaechnis}
+---
+KONTEXT: PERSONEN IM SLOT (Erstnennung vs. Folgebenennung beachten!):
+{Personen}
+---
+**FINALE ANWEISUNG UND LÄNGENLIMIT:**
+{Silbenanzahl:.0f}
+BESCHREIBUNG:
+
+Bitte nenne auch die sichtbare Handlung."""
+
+        _, cleaned_user = _strip_legacy_person_prompt_sections("", legacy_prompt)
+
+        assert "{" not in cleaned_user
+        assert "Bitte nenne auch die sichtbare Handlung." in cleaned_user
+        assert cleaned_user.startswith("Beschreibe die neuen, für das Verständnis relevanten visuellen Informationen")

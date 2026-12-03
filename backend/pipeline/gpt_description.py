@@ -24,6 +24,12 @@ PERSONEN IN DER AUDIODESKRIPTION:
 - Prüfe die Bilder selbst: Erwähne keine Person, die dort nicht sichtbar ist. Priorisiere bei engem Silbenlimit die Personen und Handlungen, die für das Verständnis der Szene am wichtigsten sind.
 """.strip()
 
+DEFAULT_USER_PROMPT = (
+    "Beschreibe die neuen, für das Verständnis relevanten visuellen Informationen in den folgenden Bildern. "
+    "Wiederhole keine Informationen aus dem ergänzten Audio-Transkript oder vorherigen AD-Slots. "
+    "Antworte nur mit dem finalen Beschreibungstext."
+)
+
 _LEGACY_PERSON_GUIDANCE_START = "6. Personenbeschreibung – Erstnennung vs. Folgebenennung:"
 _LEGACY_PERSON_GUIDANCE_END = "7.3 Füge keine neuen visuellen Beschreibungen hinzu, wenn der Name bereits bekannt ist."
 _LEGACY_PERSON_CONTEXT_TEMPLATE = re.compile(
@@ -32,11 +38,21 @@ _LEGACY_PERSON_CONTEXT_TEMPLATE = re.compile(
 
 
 def _strip_legacy_person_prompt_sections(system_prompt: str, user_prompt: str) -> tuple[str, str]:
-    """Remove the old default person rules so the toggle controls one prompt source."""
+    """Normalize persisted notebook prompts and keep person rules behind one toggle."""
     start = system_prompt.find(_LEGACY_PERSON_GUIDANCE_START)
     end = system_prompt.find(_LEGACY_PERSON_GUIDANCE_END, start + len(_LEGACY_PERSON_GUIDANCE_START)) if start >= 0 else -1
     if start >= 0 and end >= 0:
         system_prompt = system_prompt[:start] + system_prompt[end + len(_LEGACY_PERSON_GUIDANCE_END):]
+
+    legacy_user_markers = (
+        "{Start}", "{Ende}", "{ADRegeln}", "{Transkript}", "{Gedaechnis}", "{Personen}", "{Silbenanzahl",
+    )
+    if all(marker in user_prompt for marker in legacy_user_markers) and "BESCHREIBUNG:" in user_prompt:
+        trailing_instruction = user_prompt.split("BESCHREIBUNG:", 1)[1].strip()
+        user_prompt = DEFAULT_USER_PROMPT
+        if trailing_instruction:
+            user_prompt += "\n\n" + trailing_instruction
+
     user_prompt = _LEGACY_PERSON_CONTEXT_TEMPLATE.sub("", user_prompt)
     return system_prompt.strip(), user_prompt.strip()
 
