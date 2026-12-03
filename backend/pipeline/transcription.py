@@ -1,11 +1,11 @@
 """transcription.py – faster-whisper transcription (Step 04).
 
-Fidelity notes (aligned with FINAL notebook step 04):
-- Uses a double-VAD pass: faster-whisper built-in VAD (FW-VAD) AND a
-  Silero-gate VAD whose intervals are passed as clip_timestamps so Whisper
-  only decodes confirmed speech windows.
-- Each decoded segment's timestamps are clamped to the nearest Silero interval
-  to prevent timestamp bleed into pauses.
+- Reuses speech intervals from the preceding VAD step when provided; otherwise
+  it can run its own Silero gate. Intervals are passed as clip_timestamps so
+  Whisper only decodes confirmed speech windows.
+- Each decoded segment's timestamps are clamped to the speech intervals to
+  prevent timestamp bleed into pauses.
+- faster-whisper's optional built-in VAD (FW-VAD) can also be enabled.
 - The WhisperModel is cached at module level to avoid reloading the model
   (which is multi-GB) on every request.
 """
@@ -228,6 +228,7 @@ def transcribe(
     silero_min_silence_s: float = 0.55,
     silero_merge_gap_s: float = 0.35,
     silero_drop_short_s: float = 0.35,
+    speech_intervals: Optional[list[tuple[float, float]]] = None,
     clamp_to_vad: bool = True,
     # word timestamps
     word_timestamps: bool = True,
@@ -261,37 +262,31 @@ def transcribe(
     else:
         win_start, win_end = None, None
 
-    if progress_cb:
-        progress_cb("Loading Whisper model…")
-        
-    # Dynamically select GPU if available
-    try:
-        import torch
-        if torch.cuda.is_available():
-            hw_device = "cuda"
-            hw_compute = "float16"
-        else:
-            hw_device = "cpu"
-            hw_compute = compute_type
-    except ImportError:
-        hw_device = "cpu"
-        hw_compute = compute_type
-
-    model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
-
-    # ── Silero gate (P1-A) ────────────────────────────────────────────────
+    # ── Speech gate ───────────────────────────────────────────────────────
     silero_intervals: list[tuple[float, float]] = []
+    silero_intervals_source = "none"
     if use_silero_gate:
-        if progress_cb:
-            progress_cb("Running Silero VAD gate…")
-        silero_intervals = get_silero_vad_intervals(
-            str(p),
-            threshold=silero_threshold,
-            min_speech_s=silero_min_speech_s,
-            min_silence_s=silero_min_silence_s,
-            merge_gap_s=silero_merge_gap_s,
-            drop_short_s=silero_drop_short_s,
-        )
+        if speech_intervals is not None:
+            silero_intervals = [
+                (float(start), float(end))
+                for start, end in speech_intervals
+                if float(end) > float(start)
+            ]
+            silero_intervals_source = "vad_step"
+            if progress_cb:
+                progress_cb("Using speech intervals from VAD step…")
+        else:
+            if progress_cb:
+                progress_cb("Running Silero VAD gate…")
+            silero_intervals = get_silero_vad_intervals(
+                str(p),
+                threshold=silero_threshold,
+                min_speech_s=silero_min_speech_s,
+                min_silence_s=silero_min_silence_s,
+                merge_gap_s=silero_merge_gap_s,
+                drop_short_s=silero_drop_short_s,
+            )
+            silero_intervals_source = "silero"
         # Clip to time window
         if win_start is not None or win_end is not None:
             ws = win_start or 0.0
@@ -325,24 +320,58 @@ def transcribe(
     elif win_start is not None and win_end is not None:
         kwargs["clip_timestamps"] = [win_start, win_end]
 
-    if progress_cb:
-        progress_cb("Transcribing…")
+    if use_silero_gate and not silero_intervals:
+        # An empty VAD result means there is no speech to decode. In particular,
+        # do not let an empty clip list fall through to a full-file transcription.
+        logger.info("No speech intervals found; skipping Whisper transcription.")
+        if progress_cb:
+            progress_cb("No speech intervals found; skipping transcription…")
+        segments = []
+    else:
+        if progress_cb:
+            progress_cb("Loading Whisper model…")
 
-    logger.info(f"Starting transcription: model={model_size}, language={language}, device={hw_device}, silero_gate={use_silero_gate}")
-    try:
-        segments, info = model.transcribe(str(p), **kwargs)
-    except TypeError as exc:
-        # Some faster-whisper versions expect clip_timestamps as list of tuples
-        if "clip_timestamps" in kwargs and "tuple" in str(exc).lower():
-            if silero_intervals:
-                kwargs["clip_timestamps"] = silero_intervals
-            elif win_start is not None and win_end is not None:
-                kwargs["clip_timestamps"] = [(win_start, win_end)]
+        # Dynamically select GPU if available
+        try:
+            import torch
+            if torch.cuda.is_available():
+                hw_device = "cuda"
+                hw_compute = "float16"
             else:
-                kwargs.pop("clip_timestamps", None)
+                hw_device = "cpu"
+                hw_compute = compute_type
+        except ImportError:
+            hw_device = "cpu"
+            hw_compute = compute_type
+
+        model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
+
+        if progress_cb:
+            progress_cb("Transcribing…")
+
+        logger.info(
+            "Starting transcription: model=%s, language=%s, device=%s, "
+            "silero_gate=%s, intervals_source=%s",
+            model_size,
+            language,
+            hw_device,
+            use_silero_gate,
+            silero_intervals_source,
+        )
+        try:
             segments, info = model.transcribe(str(p), **kwargs)
-        else:
-            raise
+        except TypeError as exc:
+            # Some faster-whisper versions expect clip_timestamps as list of tuples
+            if "clip_timestamps" in kwargs and "tuple" in str(exc).lower():
+                if silero_intervals:
+                    kwargs["clip_timestamps"] = silero_intervals
+                elif win_start is not None and win_end is not None:
+                    kwargs["clip_timestamps"] = [(win_start, win_end)]
+                else:
+                    kwargs.pop("clip_timestamps", None)
+                segments, info = model.transcribe(str(p), **kwargs)
+            else:
+                raise
 
     # ── Collect rows ──────────────────────────────────────────────────────
     rows = []
@@ -442,6 +471,7 @@ def transcribe(
         "word_timestamps": bool(word_timestamps),
         "silero_gate": bool(use_silero_gate),
         "silero_intervals_count": len(silero_intervals),
+        "silero_intervals_source": silero_intervals_source,
         "time_window": time_window,
         "segments": int(len(df)),
     }

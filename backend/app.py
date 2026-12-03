@@ -1024,6 +1024,17 @@ def run_transcribe(job_id: str, body: dict = Body(default={})):
     if not job:
         return JSONResponse({"error": ERR_UNKNOWN_JOB}, status_code=404)
 
+    vad_speech_df = job.get("speech_df")
+    speech_intervals = None
+    if (
+        isinstance(vad_speech_df, pd.DataFrame)
+        and {"start_s", "end_s"}.issubset(vad_speech_df.columns)
+    ):
+        speech_intervals = [
+            (float(start), float(end))
+            for start, end in vad_speech_df[["start_s", "end_s"]].itertuples(index=False, name=None)
+        ]
+
     params = {
         "model_size": body.get("model_size", "small"),
         "language": body.get("language", "de"),
@@ -1069,6 +1080,7 @@ def run_transcribe(job_id: str, body: dict = Body(default={})):
             seg_df, srt_str, meta = trans_mod.transcribe(
                 audio_path, progress_cb=cb, 
                 total_duration_s=total_duration,
+                speech_intervals=speech_intervals,
                 **params
             )
             sm.update_job(job_id,
