@@ -306,6 +306,7 @@ When the `GPT_PROMPTS_DIR` environment variable is set, the app reads the base p
 that directory at request time and assembles `SYSTEM_FINAL` / `USER_BASE` automatically.
 Explicit `system_prompt` / `user_prompt` fields in the request body always take precedence.
 The backend loads `person_guidance.txt` separately and appends it when **Personenführung** is enabled, including when custom prompts are supplied. If this file is missing, the built-in guidance is used.
+Previously saved notebook-style user instructions are normalized in local and remote settings; custom text after `BESCHREIBUNG:` is retained. Slot details and context are added by the webapp and should not be embedded as notebook placeholders in the user instruction.
 
 #### Local Docker usage
 

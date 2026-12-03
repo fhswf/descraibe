@@ -60,6 +60,32 @@ test('person settings persist, reset and reach each stage in automatic execution
                     });
                 }
             };
+            if (!window.localStorage.getItem('legacyPromptSeeded')) {
+                const legacyPrompt = `Hier ist deine Aufgabe für die Sprechpause von {Start} bis {Ende} ({Sprechpause:.2f}s).
+
+---
+REGELN FÜR AUDIODESKRIPTION:
+{ADRegeln}
+---
+KONTEXT: SPRECHERTEXT:
+{Transkript}
+---
+KONTEXT: GEDÄCHTNIS:
+{Gedaechnis}
+---
+KONTEXT: PERSONEN IM SLOT:
+{Personen}
+---
+**FINALE ANWEISUNG UND LÄNGENLIMIT:**
+{Silbenanzahl:.0f}
+BESCHREIBUNG:
+
+Individuelle Anweisung beibehalten.`;
+                window.localStorage.setItem('descrAIbe.userSettings', JSON.stringify({
+                    gptParams: { user_prompt: legacyPrompt, person_guidance_enabled: true },
+                }));
+                window.localStorage.setItem('legacyPromptSeeded', '1');
+            }
         });
         const requests = [];
         let trackingReady = false;
@@ -77,6 +103,10 @@ test('person settings persist, reset and reach each stage in automatic execution
         });
         await page.goto(`${server.resolvedUrls.local[0]}events-test?job=fixture`);
         await page.getByRole('button',{name:'Settings',exact:true}).click();
+        const userPromptField = page.locator('textarea').nth(1);
+        await expect(userPromptField).toHaveValue(/Beschreibe die neuen, für das Verständnis relevanten visuellen Informationen/);
+        await expect(userPromptField).not.toHaveValue(/\{Start\}|\{Personen\}|\{Transkript\}/);
+        await expect(userPromptField).toHaveValue(/Individuelle Anweisung beibehalten\./);
         await page.getByRole('button',{name:'👤 Personen',exact:true}).click();
         await expect(page.getByLabel('Trackingabstand (Sekunden)',{exact:true})).toHaveValue('0.233');
         await expect(page.getByLabel('Clustering-Schwellenwert',{exact:true})).toHaveValue('0.214');

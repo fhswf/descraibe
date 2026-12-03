@@ -23,6 +23,23 @@ const SAVED_JOBS_STORAGE_KEY = 'descrAIbe.savedJobIds';
 const SAVED_JOB_META_STORAGE_KEY = 'descrAIbe.savedJobMeta';
 const USER_SETTINGS_STORAGE_KEY = 'descrAIbe.userSettings';
 
+const LEGACY_NOTEBOOK_USER_PROMPT_MARKERS = [
+    "{Start}", "{Ende}", "{ADRegeln}", "{Transkript}", "{Gedaechnis}", "{Personen}", "{Silbenanzahl",
+];
+const DEFAULT_USER_PROMPT = "Beschreibe die neuen, für das Verständnis relevanten visuellen Informationen in den folgenden Bildern. "
+    + "Wiederhole keine Informationen aus dem ergänzten Audio-Transkript oder vorherigen AD-Slots. "
+    + "Antworte nur mit dem finalen Beschreibungstext.";
+
+function normalizeUserPrompt(prompt: string | undefined): string {
+    if (!prompt) return prompt ?? "";
+    const isLegacyNotebookPrompt = LEGACY_NOTEBOOK_USER_PROMPT_MARKERS.every(marker => prompt.includes(marker))
+        && prompt.includes("BESCHREIBUNG:");
+    if (!isLegacyNotebookPrompt) return prompt;
+
+    const trailingInstruction = prompt.split("BESCHREIBUNG:", 2)[1]?.trim() || "";
+    return trailingInstruction ? `${DEFAULT_USER_PROMPT}\n\n${trailingInstruction}` : DEFAULT_USER_PROMPT;
+}
+
 const DEFAULT_GPT_PARAMS: GPTParams = {
     system_prompt: "",
     user_prompt: "",
@@ -36,6 +53,13 @@ const DEFAULT_GPT_PARAMS: GPTParams = {
     syllables_per_second: 6.0,
     person_guidance_enabled: true,
 };
+
+function normalizeGptParams(params: Partial<GPTParams>): GPTParams {
+    const normalized = { ...DEFAULT_GPT_PARAMS, ...params };
+    normalized.user_prompt = normalizeUserPrompt(normalized.user_prompt);
+    normalized.person_guidance_enabled = params.person_guidance_enabled ?? DEFAULT_GPT_PARAMS.person_guidance_enabled;
+    return normalized;
+}
 
 const DEFAULT_VAD_PARAMS = {
     threshold: 0.5,
@@ -202,7 +226,7 @@ export function JobProvider({ children }: JobProviderProps) {
     // Global Config Modal State
     const [isConfigModalOpen, setIsConfigModalOpen] = useState<boolean>(false);
     const [availableModels, setAvailableModels] = useState<string[]>([]);
-    const [gptParams, setGptParams] = useState<GPTParams>(() => ({ ...DEFAULT_GPT_PARAMS, ...(initialSettings.gptParams || {}) }));
+    const [gptParams, setGptParams] = useState<GPTParams>(() => normalizeGptParams(initialSettings.gptParams || {}));
     const [vadParams, setVadParams] = useState<VADParams>(() => ({ ...DEFAULT_VAD_PARAMS, ...(initialSettings.vadParams || {}) }));
     const [transcribeParams, setTranscribeParams] = useState<TranscribeParams>(() => normalizeTranscribeParams(initialSettings.transcribeParams));
     const [slotsParams, setSlotsParams] = useState<SlotsParams>(() => ({ ...DEFAULT_SLOTS_PARAMS, ...(initialSettings.slotsParams || {}) }));
@@ -358,7 +382,7 @@ export function JobProvider({ children }: JobProviderProps) {
                             newP.detail = firstModel.detail !== undefined ? firstModel.detail : "low";
                         }
                     }
-                    return newP;
+                    return normalizeGptParams(newP);
                 });
             })
             .catch(console.error);
@@ -426,7 +450,7 @@ export function JobProvider({ children }: JobProviderProps) {
                     });
                 }
 
-                if (remoteSettings.gptParams) setGptParams(prev => ({ ...prev, ...remoteSettings.gptParams }));
+                if (remoteSettings.gptParams) setGptParams(prev => normalizeGptParams({ ...prev, ...remoteSettings.gptParams }));
                 if (remoteSettings.vadParams) setVadParams(prev => ({ ...prev, ...remoteSettings.vadParams }));
                 if (remoteSettings.transcribeParams) setTranscribeParams(prev => normalizeTranscribeParams({ ...prev, ...remoteSettings.transcribeParams }));
                 if (remoteSettings.slotsParams) setSlotsParams(prev => ({ ...prev, ...remoteSettings.slotsParams }));
