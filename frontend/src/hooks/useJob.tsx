@@ -33,7 +33,8 @@ const DEFAULT_GPT_PARAMS: GPTParams = {
     max_tokens: 1024,
     detail: "low" as const,
     cut: "broadcast" as const,
-    syllables_per_second: 6.0
+    syllables_per_second: 6.0,
+    person_guidance_enabled: true,
 };
 
 const DEFAULT_VAD_PARAMS = {
@@ -864,6 +865,7 @@ export function JobProvider({ children }: JobProviderProps) {
             detail: gptParams.detail,
             cut: gptParams.cut,
             syllables_per_second: gptParams.syllables_per_second || 6.0,
+            person_guidance_enabled: gptParams.person_guidance_enabled,
             system_prompt: system_final,
             user_prompt: gptParams.user_prompt || "Erstelle eine AD für diese Frames.",
         };

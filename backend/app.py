@@ -595,6 +595,19 @@ def _write_user_config(user: dict[str, Any], config: dict[str, Any]) -> int:
 
 # ── Prompt auto-loader (GPT_PROMPTS_DIR) ──────────────────────────────────────
 
+def _find_prompts_dir() -> str:
+    """Return the configured prompt directory, if one is available."""
+    prompts_dir = os.environ.get("GPT_PROMPTS_DIR", "")
+    if prompts_dir:
+        return prompts_dir
+    for candidate in (
+        Path("/app/config/prompts"),
+        Path(__file__).parent.parent / "config" / "prompts",
+    ):
+        if candidate.exists() and candidate.is_dir():
+            return str(candidate)
+    return ""
+
 def _load_prompts_from_dir(prompts_dir: str) -> tuple[str, str] | None:
     """Load and assemble prompt files from a directory.
 
@@ -852,16 +865,7 @@ def system_info():
         pass
 
     defaults = {}
-    prompts_dir = os.environ.get("GPT_PROMPTS_DIR", "")
-    if not prompts_dir:
-        potential_dirs = [
-            Path("/app/config/prompts"),
-            Path(__file__).parent.parent / "config" / "prompts"
-        ]
-        for d in potential_dirs:
-            if d.exists() and d.is_dir():
-                prompts_dir = str(d)
-                break
+    prompts_dir = _find_prompts_dir()
 
     if prompts_dir:
         defaults = _load_raw_prompts_from_dir(prompts_dir)
@@ -1816,19 +1820,9 @@ def run_gpt(job_id: str, body: dict = Body(default={})):
 
     system_prompt = body.get("system_prompt", "")
     user_prompt = body.get("user_prompt", "")
+    prompts_dir = _find_prompts_dir()
 
     if not system_prompt or not user_prompt:
-        prompts_dir = os.environ.get("GPT_PROMPTS_DIR", "")
-        if not prompts_dir:
-            potential_dirs = [
-                Path("/app/config/prompts"),
-                Path(__file__).parent.parent / "config" / "prompts"
-            ]
-            for d in potential_dirs:
-                if d.exists() and d.is_dir():
-                    prompts_dir = str(d)
-                    break
-
         if prompts_dir:
             loaded = _load_prompts_from_dir(prompts_dir)
             if loaded:
@@ -1838,6 +1832,17 @@ def run_gpt(job_id: str, body: dict = Body(default={})):
                     user_prompt = loaded[1]
 
     cut = body.get("cut", "broadcast")
+    raw_person_guidance_enabled = body.get("person_guidance_enabled", True)
+    if isinstance(raw_person_guidance_enabled, bool):
+        person_guidance_enabled = raw_person_guidance_enabled
+    elif raw_person_guidance_enabled is None:
+        person_guidance_enabled = True
+    else:
+        person_guidance_enabled = str(raw_person_guidance_enabled).strip().lower() not in {"", "0", "false", "no", "off"}
+    person_guidance_prompt = (
+        gpt_mod.load_person_guidance_prompt(prompts_dir)
+        if person_guidance_enabled else ""
+    )
     model_name = str(body.get("model") or "").strip() or _default_gpt_model()
     
     # O1/O3/GPT-5/GPT-6 models require temperature = 1.0 exactly
@@ -1864,6 +1869,7 @@ def run_gpt(job_id: str, body: dict = Body(default={})):
         "transcript_window_after_s": float(body.get("transcript_window_after_s", 5.0)),
         "transcript_context_max_chars": int(body.get("transcript_context_max_chars", 2000)),
         "previous_context_max_chars": int(body.get("previous_context_max_chars", 3000)),
+        "person_guidance_enabled": person_guidance_enabled,
     }
     gpt_run_config = {k: v for k, v in gpt_params.items() if k != "api_key"}
 
@@ -1886,6 +1892,7 @@ def run_gpt(job_id: str, body: dict = Body(default={})):
                 system_prompt, user_prompt,
                 transcript_df=job.get("segments_df"),
                 persons_df=job.get("persons_df"),
+                person_guidance_prompt=person_guidance_prompt,
                 progress_cb=cb,
                 **gpt_params,
             )

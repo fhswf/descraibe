@@ -257,7 +257,7 @@ In K8s, the file is stored as the `gpt-config` ConfigMap and mounted read-only a
 
 The notebook (step **05a**) loads the GPT prompts from **plain `.txt` files** rather than hard-coding them. The webapp's `/api/run/gpt` endpoint accepts the same content as request-body strings. Understanding the file structure helps you author prompts that match the notebook's behaviour.
 
-### The four prompt files
+### Prompt files
 
 | File | Required | Role |
 |------|----------|------|
@@ -265,6 +265,7 @@ The notebook (step **05a**) loads the GPT prompts from **plain `.txt` files** ra
 | `ad_rules.txt` | **Yes** | Domain-specific AD style rules (e.g. Naturdoku conventions, sentence length, forbidden phrases). |
 | `user_instruction.txt` | **Yes** | Task description sent as the user message: what the model should produce, tone, output format. |
 | `few_shots.txt` | No | Example input/output pairs that improve stylistic consistency. |
+| `person_guidance.txt` | No | Backend-injected instructions for leading visible persons consistently; active by default and controlled by the GPT configuration toggle. |
 
 ### How they are assembled (notebook `_build_prompts_from_loaded_parts`)
 
@@ -301,9 +302,10 @@ Pass the assembled text directly in the POST body of `/api/run/gpt`:
 
 ### Auto-loading via `GPT_PROMPTS_DIR`
 
-When the `GPT_PROMPTS_DIR` environment variable is set, the app reads the four files from
+When the `GPT_PROMPTS_DIR` environment variable is set, the app reads the base prompt files from
 that directory at request time and assembles `SYSTEM_FINAL` / `USER_BASE` automatically.
 Explicit `system_prompt` / `user_prompt` fields in the request body always take precedence.
+The backend loads `person_guidance.txt` separately and appends it when **Personenführung** is enabled, including when custom prompts are supplied. If this file is missing, the built-in guidance is used.
 
 #### Local Docker usage
 
@@ -337,7 +339,7 @@ The Person Analysis stages (Tracking, Personenzuordnung, Attribute) automaticall
 - **Person Names**: Names can be edited manually; OCR is not part of the current person pipeline
 - **Visual Attributes**: Extracts twelve attributes from selected person crops with the first model configured in `GPT_CONFIG_PATH`
 - **Person Tracking**: Uses RF-DETR and ByteTrack; FaceMoE and clustering assign tracks to persons
-- **Prompt Integration**: Existing person context with Erstnennung/Folgebenennung flags remains; extracted attributes are not additionally included
+- **Prompt Integration**: Person guidance is enabled by default in the GPT settings and can be disabled there. When enabled, the backend includes slot-matched person names and functions and adds dedicated person-guidance instructions, even with custom AD prompts. Extracted visual attributes are not included in this context.
 
 ### Models, Sources and Licenses
 
@@ -360,7 +362,7 @@ The vendored FaceMoE code retains its [MIT license](backend/vendor/facemoe/LICEN
 5. Identity analysis aligns saved face crops and creates embeddings in RAM without decoding the source video again. Track-pair cosine distances drive a deterministic global clustering pass. Up to five normalized reference vectors per track are retained in compact float16 form so person similarities can be recalculated during review. If a split or exclusion needs a fallback image absent from tracking crops, only those missing samples are decoded.
 6. The configured OpenAI vision model extracts attributes from up to five selected existing crops per person. Requests use `OPENAI_API_KEY` and, when set, `OPENAI_BASE_URL`; attributes can be edited manually.
 7. Current data is stored under `person_analysis/` in the job directory, without run history. Earlier changes invalidate dependent results.
-8. GPT prompts receive person names with Erstnennung/Folgebenennung flags. Extracted visual attributes are not included in this person context.
+8. When person guidance is enabled, GPT prompts receive names and configured functions for people whose appearances overlap the current slot, together with first-visible-appearance markers. The prompt asks the model to describe visible people and their relevant actions without inventing names or relationships. Extracted visual attributes are not included in this person context.
 
 While person analysis runs, the progress modal reports active parallel tasks and throughput when the stage provides those counters. Tracking also reports sampled server CPU and GPU utilization, queued batches and frames, and RF-DETR batch size. CPU utilization is sampled from Linux `/proc/stat`; GPU utilization is sampled once per second through PyTorch when the driver exposes it. RF-DETR lane idle time is a host-side proxy for gaps between inference calls, not a GPU measurement. The modal can be hidden while work continues and closes after completion.
 
@@ -372,11 +374,7 @@ The existing settings dialog now includes **Personen**: tracking interval (defau
 
 ### Person Context for GPT
 
-The person context selects persons whose first-to-last appearance interval overlaps the AD slot and includes their names with a timing flag:
-- **ERSTNENNUNG**: The person's first appearance falls within the slot.
-- **FOLGEBENENNUNG**: The person's first appearance precedes the slot.
-
-For example, the context can contain `- **Maria** [ERSTNENNUNG]`. These flags describe appearance timing; they do not verify whether GPT has previously mentioned the person. The context does not supply extracted visual attributes or enforce a particular generated description.
+Person guidance is active by default and can be disabled in the **Prompts & GPT** configuration tab. When enabled, the backend appends the dedicated instructions even if a user supplies custom prompts. It sends names and configured functions for people whose actual appearance intervals overlap the AD slot; older data without intervals uses the first-to-last appearance bounds. Instructions ask GPT to describe visible people and relevant actions, use known names consistently, and avoid invented names, relationships, or technical person IDs. Extracted visual attributes are not included.
 
 ### API Endpoints
 

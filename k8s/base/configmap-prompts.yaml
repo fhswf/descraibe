@@ -1,7 +1,7 @@
 # Prompt Template ConfigMap
 # ArgoCD source: mounted into the container at /app/config/prompts/
 #
-# These four files mirror the text files that the notebook's step 05a loads.
+# The base files mirror the text files that the notebook's step 05a loads.
 # They are assembled into the GPT system/user messages by the same logic as
 # _build_prompts_from_loaded_parts() in the notebook:
 #
@@ -9,6 +9,7 @@
 #                + "\n\n# Audiodeskription – Regeln\n" + ad_rules
 #                + "\n\n# Few-Shots / Beispiele\n"    + few_shots (if non-empty)
 #   USER_BASE    = user_instruction
+# person_guidance.txt is appended separately by the backend when person guidance is enabled.
 #
 apiVersion: v1
 kind: ConfigMap
@@ -47,47 +48,10 @@ data:
         5.2 Zeige Emotionen nur, wenn sie visuell eindeutig sind.
         5.3 Berücksichtige kulturelle Hinweise, falls relevant.
 
-    6. Personenbeschreibung – Erstnennung vs. Folgebenennung:
-        6.1 ERSTNENNUNG: Beim ersten Erscheinen einer Person im Video:
-            - Nenne den vollständigen Namen (falls aus Bauchbinden/OCR bekannt)
-            - Beschreibe kurz die visuelle Erscheinung: Kleidung, Haarfarbe, etc.
-            - Beispiel: "Maria trägt ein blaues Oberteil." oder "Ein Mann mit schwarzer Jacke."
-        6.2 FOLGEBENENNUNG: Bei subsequent Erwähnungen:
-            - Nur den Namen oder ein Pronomen verwenden
-            - Keine erneute Beschreibung der Kleidung/Optik
-            - Beispiel: "Maria lächelt." oder "Er nickt."
-        6.3 Verwende die [ERSTNENNUNG] und [FOLGEBENENNUNG] Marker aus dem Persons-Kontext.
-
-    7. Personen-Tracking über Szenen hinweg:
-        7.1 Wenn eine Person bereits in einem früheren Slot erwähnt wurde, ist jede weitere Erwähnung FOLGEBENENNUNG.
-        7.2 Auch wenn die Kleidung sich ändert, ist der Name bereits bekannt → FOLGEBENENNUNG.
-        7.3 Füge keine neuen visuellen Beschreibungen hinzu, wenn der Name bereits bekannt ist.
   user_instruction.txt: |
-    Hier ist deine Aufgabe für die Sprechpause von {Start} bis {Ende} ({Sprechpause:.2f}s).
-
-    ---
-    REGELN FÜR AUDIODESKRIPTION:
-    {ADRegeln}
-    ---
-    KONTEXT: SPRECHERTEXT (NICHT WIEDERHOLEN!):
-    Folgender Text wird im Originalton gesprochen. Beschreibe NICHT, was hier bereits gesagt wird.
-    {Transkript}
-    ---
-    KONTEXT: GEDÄCHTNIS (NICHT WIEDERHOLEN!):
-    Folgende Dinge wurden bereits beschrieben. Wiederhole diese Informationen NICHT.
-    {Gedaechnis}
-    ---
-    KONTEXT: PERSONEN IM SLOT (Erstnennung vs. Folgebenennung beachten!):
-    {Personen}
-    ---
-    **FINALE ANWEISUNG UND LÄNGENLIMIT:**
-
-    1. Analysiere die folgenden Bilder.
-    2. Beschreibe NUR die neuen, relevanten visuellen Informationen, die WEDER im Sprechertext NOCH im Gedächtnis vorkommen.
-    3. **STRIKTES LIMIT:** Deine gesamte Antwort darf **{Silbenanzahl:.0f} Silben** nicht überschreiten.
-    4. Antworte NUR mit dem finalen Beschreibungstext. Keine Kommentare, keine Bestätigungen.
-
-    BESCHREIBUNG:
+    Beschreibe die neuen, für das Verständnis relevanten visuellen Informationen in den folgenden Bildern.
+    Wiederhole keine Informationen aus dem ergänzten Audio-Transkript oder vorherigen AD-Slots.
+    Antworte nur mit dem finalen Beschreibungstext.
 
   few_shots.txt: |
     ZUSÄTZLICHE REGELN FÜR NATURDOKUMENTATIONEN:
@@ -112,3 +76,11 @@ data:
     INPUT BILD: Man sieht die Sonne scheinen. Eine Schneedecke schmilzt und im Zeitraffer wächst das Gras darunter und wird sichtbar, als der Schnee geschmolzen ist.
     INPUT TRANSKRIPT: Während der kurzen Tage müssen die Vögel möglichst viel energiereiche Nahrung finden.
     IDEALER OUTPUT: Am klaren Himmel leuchtet die goldene Sonne. Zeitraffer: Die verharschte Schneedecke schmilzt, darunter kommt das tiefgrüne Gras zum Vorschein. Grashalme in Makroaufnahme mit filigranen Frostnadeln bedeckt.
+
+  person_guidance.txt: |
+    PERSONEN IN DER AUDIODESKRIPTION:
+    - Beschreibe sichtbare Personen und ihre für die Szene relevante Handlung oder Position. Lasse eine im Slot-Kontext aufgeführte Person nicht vollständig aus, wenn sie auf den gelieferten Bildern sichtbar ist.
+    - Nutze den zugeordneten Namen und eine angegebene Funktion, wenn sie im Kontext stehen. Eine interne Personen-ID ist nur ein technischer Hinweis und darf nicht gesprochen werden.
+    - Wenn kein Name bekannt ist, beschreibe die Person knapp anhand sichtbarer Merkmale oder ihrer Handlung. Erfinde weder Namen noch Beziehungen oder Eigenschaften.
+    - Beim ersten sichtbaren Auftreten führe die Person knapp ein. Bei späteren Auftritten verwende den bekannten Namen oder ein passendes Pronomen und wiederhole die Beschreibung nicht ohne Anlass.
+    - Prüfe die Bilder selbst: Erwähne keine Person, die dort nicht sichtbar ist. Priorisiere bei engem Silbenlimit die Personen und Handlungen, die für das Verständnis der Szene am wichtigsten sind.

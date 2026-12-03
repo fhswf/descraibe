@@ -304,6 +304,19 @@ export function ConfigModal() {
           {/* --- GPT TAB --- */}
           {activeTab === 'gpt' && (
             <div className="flex flex-col gap-5">
+            <div className="bg-bg-card border border-border-subtle rounded-xl p-4">
+              <label htmlFor="person-guidance-enabled" className="flex items-center gap-3 cursor-pointer">
+                <input id="person-guidance-enabled" type="checkbox"
+                  checked={gptParams.person_guidance_enabled}
+                  onChange={e => setGptParams({ ...gptParams, person_guidance_enabled: e.target.checked })}
+                  className="h-4 w-4 accent-violet-500" />
+                <span className="text-sm font-medium text-text-primary">Personenführung in der Audiodeskription</span>
+              </label>
+              <p className="text-xs text-text-secondary mt-2 ml-7">
+                Standardmäßig aktiv. Sorgt dafür, dass sichtbare Personen in der Beschreibung berücksichtigt und über Slots hinweg konsistent benannt werden.
+              </p>
+            </div>
+
             {/* System instruction */}
             <div className="bg-bg-card border border-border-subtle rounded-xl p-4 flex flex-col">
               <p className="text-xs font-semibold text-text-secondary uppercase tracking-wider mb-2">System-Instruktion (Rolle & Grundregeln)</p>

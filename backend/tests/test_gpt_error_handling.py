@@ -80,6 +80,47 @@ def test_describe_slots_strips_api_key_whitespace(monkeypatch, tmp_path):
     assert seen["api_key"] == "test-key"
 
 
+def test_person_guidance_is_added_by_default_and_can_be_disabled(monkeypatch, tmp_path):
+    seen_messages = []
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            seen_messages.append(kwargs["messages"])
+            return FakeChoiceResponse("Eine Person winkt.")
+
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=FakeCompletions()))
+    monkeypatch.setattr(gpt_description, "create_openai_client", lambda api_key: client)
+
+    image_path = tmp_path / "frame.jpg"
+    image_path.write_bytes(b"fake-jpeg")
+    slots_df = pd.DataFrame([{"slot": 1, "start_s": 1.0, "end_s": 3.0}])
+    slot_map_df = pd.DataFrame([{"slot": 1, "img_path": str(image_path)}])
+    persons_df = pd.DataFrame([{
+        "person_id": 1,
+        "name": "Maria",
+        "first_seen_ts": 1.0,
+        "last_seen_ts": 3.0,
+        "appearances": '[{"start_s": 1.0, "end_s": 3.0}]',
+    }])
+
+    gpt_description.describe_slots(slots_df, slot_map_df, "CUSTOM SYSTEM", "CUSTOM USER",
+                                   api_key="test-key", persons_df=persons_df)
+    gpt_description.describe_slots(slots_df, slot_map_df, "CUSTOM SYSTEM", "CUSTOM USER",
+                                   api_key="test-key", persons_df=persons_df,
+                                   person_guidance_enabled=False)
+
+    enabled_system, enabled_user = seen_messages[0]
+    assert "PERSONEN IN DER AUDIODESKRIPTION" in enabled_system["content"]
+    assert "CUSTOM SYSTEM" in enabled_system["content"]
+    enabled_user_text = "\n".join(part["text"] for part in enabled_user["content"] if part["type"] == "text")
+    assert "Maria" in enabled_user_text
+
+    disabled_system, disabled_user = seen_messages[1]
+    assert disabled_system["content"] == "CUSTOM SYSTEM"
+    disabled_user_text = "\n".join(part["text"] for part in disabled_user["content"] if part["type"] == "text")
+    assert "Maria" not in disabled_user_text
+
+
 def test_describe_slots_stores_original_and_shortened_text(monkeypatch, tmp_path):
     class FakeCompletions:
         def __init__(self):

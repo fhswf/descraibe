@@ -262,6 +262,7 @@ export interface GPTParams {
   detail: 'low' | 'high';
   cut: 'broadcast' | 'cinema';
   syllables_per_second: number;
+  person_guidance_enabled: boolean;
 }
 
 export interface VADParams {

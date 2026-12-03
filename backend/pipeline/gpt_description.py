@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import re
 import time
 from pathlib import Path
@@ -13,6 +14,44 @@ import pandas as pd
 
 # ── Logging ──────────────────────────────────────────────────────────────────
 logger = logging.getLogger(__name__)
+
+DEFAULT_PERSON_GUIDANCE_PROMPT = """\
+PERSONEN IN DER AUDIODESKRIPTION:
+- Beschreibe sichtbare Personen und ihre für die Szene relevante Handlung oder Position. Lasse eine im Slot-Kontext aufgeführte Person nicht vollständig aus, wenn sie auf den gelieferten Bildern sichtbar ist.
+- Nutze den zugeordneten Namen und eine angegebene Funktion, wenn sie im Kontext stehen. Eine interne Personen-ID ist nur ein technischer Hinweis und darf nicht gesprochen werden.
+- Wenn kein Name bekannt ist, beschreibe die Person knapp anhand sichtbarer Merkmale oder ihrer Handlung. Erfinde weder Namen noch Beziehungen oder Eigenschaften.
+- Beim ersten sichtbaren Auftreten führe die Person knapp ein. Bei späteren Auftritten verwende den bekannten Namen oder ein passendes Pronomen und wiederhole die Beschreibung nicht ohne Anlass.
+- Prüfe die Bilder selbst: Erwähne keine Person, die dort nicht sichtbar ist. Priorisiere bei engem Silbenlimit die Personen und Handlungen, die für das Verständnis der Szene am wichtigsten sind.
+""".strip()
+
+_LEGACY_PERSON_GUIDANCE_START = "6. Personenbeschreibung – Erstnennung vs. Folgebenennung:"
+_LEGACY_PERSON_GUIDANCE_END = "7.3 Füge keine neuen visuellen Beschreibungen hinzu, wenn der Name bereits bekannt ist."
+_LEGACY_PERSON_CONTEXT_TEMPLATE = re.compile(
+    r"(?m)^---\r?\nKONTEXT: PERSONEN IM SLOT[^\n]*\r?\n\{Personen\}\r?\n---\r?\n?"
+)
+
+
+def _strip_legacy_person_prompt_sections(system_prompt: str, user_prompt: str) -> tuple[str, str]:
+    """Remove the old default person rules so the toggle controls one prompt source."""
+    start = system_prompt.find(_LEGACY_PERSON_GUIDANCE_START)
+    end = system_prompt.find(_LEGACY_PERSON_GUIDANCE_END, start + len(_LEGACY_PERSON_GUIDANCE_START)) if start >= 0 else -1
+    if start >= 0 and end >= 0:
+        system_prompt = system_prompt[:start] + system_prompt[end + len(_LEGACY_PERSON_GUIDANCE_END):]
+    user_prompt = _LEGACY_PERSON_CONTEXT_TEMPLATE.sub("", user_prompt)
+    return system_prompt.strip(), user_prompt.strip()
+
+
+def load_person_guidance_prompt(prompts_dir: str | None = None) -> str:
+    """Load the separately configurable person-guidance prompt or its built-in default."""
+    if prompts_dir:
+        path = Path(prompts_dir) / "person_guidance.txt"
+        try:
+            prompt = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            prompt = ""
+        if prompt:
+            return prompt
+    return DEFAULT_PERSON_GUIDANCE_PROMPT
 
 
 class GPTGenerationAborted(RuntimeError):
@@ -242,9 +281,8 @@ def _build_persons_context(
 ) -> str:
     """Build a context block with person information for a specific slot.
 
-    Identifies persons appearing in the given time window and provides
-    their names. Also indicates first mentions
-    (Erstnennung) vs subsequent mentions (Folgebenennung).
+    Identifies persons appearing in the given time window from their actual
+    appearance intervals when available, and provides stable identity hints.
 
     Args:
         persons_df: DataFrame with person data from person_analysis
@@ -257,34 +295,71 @@ def _build_persons_context(
     if persons_df is None or persons_df.empty:
         return ""
 
-    # Find persons that appear in this time window
-    persons_in_slot = persons_df[
-        (persons_df["first_seen_ts"] <= slot_end_s) &
-        (persons_df["last_seen_ts"] >= slot_start_s)
-    ]
+    def numeric(value: Any, default: float = float("nan")) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
 
-    if persons_in_slot.empty:
+    def intervals_for(value: Any) -> list[tuple[float, float]]:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except (json.JSONDecodeError, TypeError):
+                return []
+        if not isinstance(value, list):
+            return []
+        intervals = []
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            start = numeric(item.get("start_s"))
+            end = numeric(item.get("end_s"))
+            if start == start and end == end and end >= start:
+                intervals.append((start, end))
+        return intervals
+
+    entries: list[str] = []
+    for _, person in persons_df.iterrows():
+        intervals = intervals_for(person.get("appearances"))
+        if intervals:
+            matching = [
+                (start, end) for start, end in intervals
+                if start <= slot_end_s and end >= slot_start_s
+            ]
+            if not matching:
+                continue
+            first_seen = min(start for start, _ in intervals)
+        else:
+            # Compatibility with older person data that only has aggregate bounds.
+            first_seen = numeric(person.get("first_seen_ts"))
+            last_seen = numeric(person.get("last_seen_ts"))
+            if not (first_seen <= slot_end_s and last_seen >= slot_start_s):
+                continue
+
+        person_id = person.get("person_id", "?")
+        raw_name = person.get("name")
+        name = "" if raw_name is None else str(raw_name).strip()
+        if name.lower() in {"", "none", "nan", "null"} or re.fullmatch(r"person\s+\d+", name, re.IGNORECASE):
+            identity = f"unbenannte Person (interne ID {person_id})"
+        else:
+            identity = name
+
+        raw_function = person.get("function")
+        function = "" if raw_function is None else str(raw_function).strip()
+        if function.lower() in {"", "none", "nan", "null"}:
+            function = ""
+
+        first_appearance = slot_start_s <= first_seen <= slot_end_s
+        timing = "ERSTES SICHTBARES AUFTRETEN" if first_appearance else "WEITERES SICHTBARES AUFTRETEN"
+        entry = f"- {identity} [{timing}]"
+        if function:
+            entry += f"; angegebene Funktion: {function}"
+        entries.append(entry)
+
+    if not entries:
         return ""
-
-    parts = ["", "### Personen im Slot"]
-
-    for _, person in persons_in_slot.iterrows():
-        name = str(person.get("name") or f"Person {person.get('person_id', '?')}")
-
-        # Determine if this is a first mention (Erstnennung)
-        # ERSTNENNUNG = person's first appearance falls WITHIN this slot
-        # FOLGEBENENNUNG = person was already visible in earlier slots
-        first_seen = float(person.get("first_seen_ts", float("inf")))
-        is_first_mention = slot_start_s <= first_seen <= slot_end_s
-
-        mention_type = "ERSTNENNUNG" if is_first_mention else "FOLGEBENENNUNG"
-
-        # Build person entry
-        entry = f"- **{name}** [{mention_type}]"
-
-        parts.append(entry)
-
-    return "\n".join(parts)
+    return "\n### Personen im Slot\n" + "\n".join(entries)
 
 
 # ── Syllable helpers (optional pyphen) ────────────────────────────────────────
@@ -323,6 +398,8 @@ def describe_slots(
     transcript_window_after_s: float = 5.0,
     transcript_context_max_chars: int = 2000,
     previous_context_max_chars: int = 3000,
+    person_guidance_enabled: bool = True,
+    person_guidance_prompt: str = DEFAULT_PERSON_GUIDANCE_PROMPT,
     progress_cb: Optional[Callable[[str, int, int], None]] = None,
 ) -> List[Dict[str, Any]]:
     """Call OpenAI vision API for each AD slot and return result records.
@@ -339,6 +416,7 @@ def describe_slots(
 
     Returns: list of record dicts (slot, start_s, end_s, duration_s, text, ok, skipped, reason)
     """
+    system_prompt, user_prompt_base = _strip_legacy_person_prompt_sections(system_prompt, user_prompt_base)
     client = create_openai_client(api_key)
 
     # Build a slot_id → image_path index
@@ -430,13 +508,19 @@ def describe_slots(
         if context_block:
             user_text += "\n\n" + context_block
 
-        # Inject person context with Erstnennung/Folgebenennung flags
-        persons_context = _build_persons_context(persons_df, s, e)
-        if persons_context:
-            user_text += "\n\n" + persons_context
+        # Add the built-in person guidance independently of user-customized prompts.
+        slot_system_prompt = system_prompt
+        persons_context = ""
+        if person_guidance_enabled:
+            guidance = str(person_guidance_prompt or DEFAULT_PERSON_GUIDANCE_PROMPT).strip()
+            if guidance:
+                slot_system_prompt = (slot_system_prompt.strip() + "\n\n# Personenführung\n" + guidance).strip()
+            persons_context = _build_persons_context(persons_df, s, e)
+            if persons_context:
+                user_text += "\n\n" + persons_context
 
         try:
-            messages = _build_messages(system_prompt, user_text, imgs, detail=detail)
+            messages = _build_messages(slot_system_prompt, user_text, imgs, detail=detail)
             resp = _completion_with_retries(
                 client,
                 model=model,
@@ -462,13 +546,18 @@ def describe_slots(
                     logger.info(f"Slot {slot_id}: Rewrite attempt {attempts}/{max_rewrite_attempts} (syllables: {sylls} > {syll_limit})")
                     rewrite = (
                         f"KÜRZEN: Maximal {syll_limit} Silben, passt in {dur:.2f}s. "
-                        "Nur den finalen AD-Text zurückgeben.\n\n"
+                        "Nur den finalen AD-Text zurückgeben."
+                        + (" Erhalte alle bereits genannten Personen, ihre Namen und ihre für die Szene wichtige Handlung." if person_guidance_enabled else "")
+                        + (" Füge sichtbare Personen aus dem Slot-Kontext knapp hinzu, falls sie im Ausgangstext vollständig fehlen." if persons_context else "")
+                        + "\n\n"
                         f"TEXT:\n{txt_final}"
                     )
+                    if persons_context:
+                        rewrite += "\n\n" + persons_context
                     rr = _completion_with_retries(
                         client,
                         model=model,
-                        messages=_build_messages(system_prompt, rewrite, [], detail="low"),
+                        messages=_build_messages(slot_system_prompt, rewrite, imgs, detail=detail),
                         temperature=float(temperature),
                         max_completion_tokens=int(max_tokens),
                         store=True,
