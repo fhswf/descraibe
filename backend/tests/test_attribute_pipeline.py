@@ -1,4 +1,4 @@
-"""Attribute integration with real saved crops and an isolated Qwen double."""
+"""Attribute integration with real saved crops and an isolated OpenAI double."""
 import json
 import subprocess
 import sys
@@ -7,7 +7,7 @@ import pytest
 
 from test_person_stages import staged_job, run_tracking, run_identities
 from backend.pipeline.persons import attribute_stage, attribute_state, attribute_selection, review_state, stage_state
-from backend.pipeline.persons.qwen_attributes import FIELDS, parse_json
+from backend.pipeline.persons.attribute_prompt import FIELDS, parse_json
 from backend.pipeline.persons.review_artifacts import ReviewError
 
 
@@ -18,6 +18,8 @@ def attribute_job(staged_job, monkeypatch):
     run_identities(video, job)
     calls = []
     class Model:
+        def __init__(self, model_config):
+            self.model_config = model_config
         def __enter__(self):
             calls.append('load')
             return self
@@ -26,7 +28,7 @@ def attribute_job(staged_job, monkeypatch):
         def predict(self, pid, paths):
             calls.append((pid, paths))
             return json.dumps({field: 'automatic' for field in FIELDS})
-    monkeypatch.setattr(attribute_stage, 'QwenAttributes', Model)
+    monkeypatch.setattr(attribute_stage, 'OpenAIAttributes', Model)
     return job, video, calls
 
 
@@ -76,7 +78,7 @@ def test_no_eligible_images_does_not_load_model(attribute_job, monkeypatch):
     assert result['persons'][0]['images'] == []
 
 
-def test_small_person_gets_one_image_and_qwen_call(attribute_job, monkeypatch):
+def test_small_person_gets_one_image_and_openai_call(attribute_job, monkeypatch):
     job, video, calls = attribute_job
     current = review_state.current(job)
     review_state.mutate(job, current['version'], 'assign', {'changes': [
@@ -206,7 +208,7 @@ def test_person_error_does_not_stop_remaining_people(attribute_job, monkeypatch)
         if pid == 1:
             raise RuntimeError('controlled')
         return json.dumps({field: 'ok' for field in FIELDS})
-    monkeypatch.setattr(attribute_stage.QwenAttributes, 'predict', predict)
+    monkeypatch.setattr(attribute_stage.OpenAIAttributes, 'predict', predict)
     result = attribute_stage.run_attributes(video, job)
     assert [p['status'] for p in result['persons']] == ['generation_error', 'ok']
     assert parse_json('```json\n' + json.dumps({field: 'ok' for field in FIELDS}) + '\n```') == {field: 'ok' for field in FIELDS}
@@ -287,7 +289,7 @@ def test_model_load_failure_preserves_previous_run(attribute_job, monkeypatch):
     previous = attribute_stage.run_attributes(video, job)
     def fail(self):
         raise RuntimeError('load failed')
-    monkeypatch.setattr(attribute_stage.QwenAttributes, '__enter__', fail)
+    monkeypatch.setattr(attribute_stage.OpenAIAttributes, '__enter__', fail)
     with pytest.raises(RuntimeError, match='load failed'):
         attribute_stage.run_attributes(video, job)
     assert attribute_state.snapshot(job) == previous

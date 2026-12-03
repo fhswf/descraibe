@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from . import review_artifacts, stage_state
-from .qwen_attributes import FIELDS, LABELS
+from .attribute_prompt import FIELDS, LABELS
 from .review_artifacts import ReviewError
 
 

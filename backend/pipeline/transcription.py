@@ -64,6 +64,8 @@ def _load_silero_model():
         repo_or_dir="snakers4/silero-vad",
         model="silero_vad",
         force_reload=False,
+        # Transcription runs in a headless worker; never prompt on stdin.
+        trust_repo=True,
         onnx=False,
     )
     return model, utils

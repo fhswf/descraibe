@@ -37,9 +37,8 @@ dependencies = [
     "onnxruntime-gpu==1.26.0",
     "torchvision==0.28.0",
     "timm==0.4.12",
-    # Attribute analysis
+    # RF-DETR uses Transformers for detector inference.
     "transformers==5.17.0",
-    "accelerate==1.12.0",
 ]
 
 [project.scripts]

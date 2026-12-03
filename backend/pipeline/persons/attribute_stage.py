@@ -1,4 +1,4 @@
-"""Wählt aktuelle Personencrops aus und ersetzt attributes.json nach erfolgreicher Qwen-Auswertung."""
+"""Wählt vorhandene Personencrops aus und speichert OpenAI-Attributauswertungen."""
 from __future__ import annotations
 
 import hashlib
@@ -8,10 +8,12 @@ from contextlib import nullcontext
 
 from . import attribute_state, review_artifacts, stage_state
 from .attribute_selection import select_existing
-from .qwen_attributes import FIELDS, GENERATION, MODEL_ID, PROMPT, QwenAttributes, parse_json
+from ..gpt_model_config import default_model_config
+from .attribute_prompt import FIELDS, PROMPT, parse_json
+from .openai_attributes import OpenAIAttributes, generation_config
 from .review_artifacts import ReviewError
 from .config import MAX_IMAGES_PER_PERSON, validate_parameter
-from .work_pool import CancellationToken, map_bounded, model_slot, report_progress, worker_count
+from .work_pool import CancellationToken, map_bounded, report_progress, worker_count
 
 
 def run_attributes(video_path, job_dir, progress_cb=None, *, max_images=MAX_IMAGES_PER_PERSON,
@@ -26,6 +28,8 @@ def run_attributes(video_path, job_dir, progress_cb=None, *, max_images=MAX_IMAG
     if not stage_state.video_matches(video_path, tracking):
         raise ReviewError("Originalvideo wurde geändert. Bitte Tracking erneut ausführen.", 409)
     dimensions = get_video_stats(str(video_path))
+    model_config = default_model_config()
+    generation = generation_config(model_config)
     report_progress(progress_cb, "Attributbilder werden ausgewählt …", 0, 100, {
         "phase": "selection", "completed": 0, "total": 100, "unit": "percent",
     })
@@ -96,17 +100,15 @@ def run_attributes(video_path, job_dir, progress_cb=None, *, max_images=MAX_IMAG
         }
 
     has_images = any(selections.values())
-    context = QwenAttributes() if has_images else nullcontext(None)
-    slot = model_slot(cancel_token) if has_images else nullcontext()
-    with slot:
-        with context as model:
-            persons = {
-                str(result["person_id"]): result
-                for result in map_bounded(
-                    ordered_selections, process_person, on_task_event=task_event,
-                    cancel_token=cancel_token,
-                )
-            }
+    context = OpenAIAttributes(model_config) if has_images else nullcontext(None)
+    with context as model:
+        persons = {
+            str(result["person_id"]): result
+            for result in map_bounded(
+                ordered_selections, process_person, on_task_event=task_event,
+                cancel_token=cancel_token,
+            )
+        }
 
     current = review_artifacts.load(job_dir)
     if current.assignment_revision != data.assignment_revision:
@@ -120,9 +122,9 @@ def run_attributes(video_path, job_dir, progress_cb=None, *, max_images=MAX_IMAG
         cancel_token.begin_commit()
     stage_state.atomic_write(path, {
         "schema_version": 1, "revision": revision, "tracking_revision": data.tracking_revision, "assignment_revision": data.assignment_revision,
-        "model_id": MODEL_ID, "prompt_sha256": hashlib.sha256(PROMPT.encode()).hexdigest(),
+        "model_id": model_config["model"], "prompt_sha256": hashlib.sha256(PROMPT.encode()).hexdigest(),
         "max_images": max_images,
-        "generation": GENERATION, "selection_policy": "existing-crops-v2-small-person-fallback-50-30-20", "persons": persons,
+        "generation": generation, "selection_policy": "existing-crops-v2-small-person-fallback-50-30-20", "persons": persons,
     })
     report_progress(progress_cb, "Attribute abgeschlossen", 1, 1, {
         "phase": "complete", "completed": 1, "total": 1, "unit": "publish",

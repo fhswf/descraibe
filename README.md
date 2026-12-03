@@ -335,9 +335,9 @@ The Person Analysis stages (Tracking, Personenzuordnung, Attribute) automaticall
 
 - **Face Detection**: Uses RetinaFace and face-quality checks to identify usable face observations
 - **Person Names**: Names can be edited manually; OCR is not part of the current person pipeline
-- **Visual Attributes**: Extracts twelve attributes with Qwen3.5-4B from selected person crops
+- **Visual Attributes**: Extracts twelve attributes from selected person crops with the first model configured in `GPT_CONFIG_PATH`
 - **Person Tracking**: Uses RF-DETR and ByteTrack; FaceMoE and clustering assign tracks to persons
-- **Prompt Integration**: Existing person context with Erstnennung/Folgebenennung flags remains; new Qwen attributes are not additionally included
+- **Prompt Integration**: Existing person context with Erstnennung/Folgebenennung flags remains; extracted attributes are not additionally included
 
 ### Models, Sources and Licenses
 
@@ -347,7 +347,7 @@ The Person Analysis stages (Tracking, Personenzuordnung, Attribute) automaticall
 | ByteTrack via Roboflow Trackers | [Roboflow Trackers](https://github.com/roboflow/trackers) | Apache-2.0 (implementation) |
 | RetinaFace MobileNetV2 via UniFace | [UniFace](https://github.com/yakhyo/uniface), [RetinaFace implementation](https://github.com/yakhyo/retinaface-pytorch) | MIT according to the [UniFace license overview](https://yakhyo.github.io/uniface/license-attribution/#model-credits) |
 | FaceMoE | [Source code](https://github.com/Kartik-3004/FaceMoE), [model weights](https://huggingface.co/kartiknarayan/FaceMoE) | MIT (code); Apache-2.0 for weights according to the model card |
-| Qwen3.5-4B | [Qwen model card](https://huggingface.co/Qwen/Qwen3.5-4B) | Apache-2.0 |
+| Person attribute model | First preset in `GPT_CONFIG_PATH` via the OpenAI-compatible API | Depends on the configured model/provider |
 
 The vendored FaceMoE code retains its [MIT license](backend/vendor/facemoe/LICENSE) and [upstream commit](backend/vendor/facemoe/UPSTREAM_COMMIT.txt). Model weights are downloaded separately and are not included in this repository. This overview does not replace the upstream license texts or applicable redistribution requirements.
 
@@ -358,9 +358,9 @@ The vendored FaceMoE code retains its [MIT license](backend/vendor/facemoe/LICEN
 3. RetinaFace runs on every second sampled frame; face metadata and person crops are saved. Tracking also keeps up to five lossless face crops per track for identity analysis.
 4. Optional review supports face/track exclusions and logical track splits.
 5. Identity analysis aligns saved face crops and creates embeddings in RAM without decoding the source video again. Track-pair cosine distances drive a deterministic global clustering pass. Up to five normalized reference vectors per track are retained in compact float16 form so person similarities can be recalculated during review. If a split or exclusion needs a fallback image absent from tracking crops, only those missing samples are decoded.
-6. Qwen extracts attributes from up to five selected existing crops per person. Per-person tasks are bounded, and generation uses one serialized model/RNG lane by default; attributes can be edited manually.
+6. The configured OpenAI vision model extracts attributes from up to five selected existing crops per person. Requests use `OPENAI_API_KEY` and, when set, `OPENAI_BASE_URL`; attributes can be edited manually.
 7. Current data is stored under `person_analysis/` in the job directory, without run history. Earlier changes invalidate dependent results.
-8. GPT prompts receive person names with Erstnennung/Folgebenennung flags. Qwen attributes are not included in this person context.
+8. GPT prompts receive person names with Erstnennung/Folgebenennung flags. Extracted visual attributes are not included in this person context.
 
 While person analysis runs, the progress modal reports active parallel tasks and throughput when the stage provides those counters. Tracking also reports sampled server CPU and GPU utilization, queued batches and frames, and RF-DETR batch size. CPU utilization is sampled from Linux `/proc/stat`; GPU utilization is sampled once per second through PyTorch when the driver exposes it. RF-DETR lane idle time is a host-side proxy for gaps between inference calls, not a GPU measurement. The modal can be hidden while work continues and closes after completion.
 
@@ -376,7 +376,7 @@ The person context selects persons whose first-to-last appearance interval overl
 - **ERSTNENNUNG**: The person's first appearance falls within the slot.
 - **FOLGEBENENNUNG**: The person's first appearance precedes the slot.
 
-For example, the context can contain `- **Maria** [ERSTNENNUNG]`. These flags describe appearance timing; they do not verify whether GPT has previously mentioned the person. The context does not supply Qwen attributes or enforce a particular generated description.
+For example, the context can contain `- **Maria** [ERSTNENNUNG]`. These flags describe appearance timing; they do not verify whether GPT has previously mentioned the person. The context does not supply extracted visual attributes or enforce a particular generated description.
 
 ### API Endpoints
 

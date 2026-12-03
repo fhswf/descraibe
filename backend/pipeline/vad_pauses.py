@@ -267,6 +267,8 @@ def extract_pauses(
             repo_or_dir="snakers4/silero-vad",
             model="silero_vad",
             force_reload=False,
+            # VAD runs in a headless worker; never prompt on stdin.
+            trust_repo=True,
             onnx=False,
         )
         (get_speech_timestamps, *_) = utils

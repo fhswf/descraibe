@@ -12,7 +12,7 @@ This is an in-process worker-pool design for the current single-backend-worker d
 - `tracking_stage.run_tracking` schedules independent scenes on the bounded worker pool. Each scene has a reader thread with a bounded one-batch frame queue; RF-DETR consumes those frames in native batches through one shared inference lock. ByteTrack remains sequential within each scene. Scene outputs are merged and published atomically. Each scene also keeps up to five lossless face crops per source track for identity analysis.
 - Each tracking scene is independent once its frame range is known, but tracking within a scene is temporal and must remain sequential. Parallel workers will produce colliding local track IDs, face IDs, and crop paths unless the coordinator remaps them.
 - `identity_stage.run_identities` selects up to five reviewed observations per logical track, uses cached face crops where available, and otherwise aligns from the saved person crop. Face embedding does not decode the source video; fallback crops for a split or exclusion reuse tracking crops and decode only missing timeline samples. Raw face embeddings are transient; up to five normalized reference vectors per track are persisted as little-endian float16 in `track_references.f16`. `run_clustering` creates a global cosine-distance matrix and applies deterministic agglomerative merges with a same-frame cannot-link rule. Identities must be clustered across scenes, not independently per scene.
-- Attribute generation is independent per person, but `QwenAttributes.predict` uses a shared model and calls the process-global `transformers.set_seed`; concurrent calls to one instance are not safe without changing that behavior.
+- Attribute generation sends one independent request per person to the first model configured in `GPT_CONFIG_PATH`, using the same OpenAI-compatible endpoint settings as GPT descriptions. Requests use the bounded person worker pool; tune concurrency against API rate limits and observed throughput.
 - Progress retains the legacy `step`, `message`, `current`, and `total` fields and includes structured per-scene worker counts. Tracking telemetry also reports buffered frames, inference-lane queue depth and timing, batch size, decode/tracking time, and sampled CUDA utilization where the driver exposes it. RF-DETR lane idle time is a CPU-side proxy; GPU utilization sampling is the direct device metric. SSE replay is bounded and in-memory, while the latest progress snapshot is available from the job sidecar.
 
 ## Target design
@@ -60,7 +60,7 @@ GPU detector calls are the main limit on scene fan-out. Begin with one inference
 
 ### 3. Attribute extraction
 
-After the tracking and identity pools are stable, schedule selection/validation and person-level attribute tasks through the same manager. First make `QwenAttributes` concurrency-safe: avoid concurrent mutation of its model/processor and process-global RNG, or use a single inference lane with per-person deterministic seeds. Keep per-person errors in results as today so one failed generation does not silently discard successful people. Do not instantiate a large Qwen model once per queued person.
+Attribute crop selection and validation use the existing saved person crops. Person-level requests can run through the bounded worker pool using the configured OpenAI-compatible endpoint. Keep per-person errors in results so one failed request does not discard successful people, and tune parallel requests against provider rate limits.
 
 ## Progress and API contract
 
@@ -96,7 +96,7 @@ Extend the progress snapshot with a versioned structured payload. Keep existing 
 2. **Manager and progress:** Add the process-lifetime manager, bounded queues, stage coordinator lifecycle, structured progress aggregation, and restart/failure cleanup. Route person stages through it with one worker and verify the frontend accepts both old and new progress payloads.
 3. **Scene-parallel tracking:** Add independent scene tasks, task staging, deterministic ID/path remapping, and coordinator publication. Raise the CPU scene limit gradually while keeping inference concurrency conservative.
 4. **Parallel identity preparation:** Keep image loading and alignment bounded and use a controlled FaceMoE inference lane. Parallelize pairwise similarity only if profiling shows clustering distance construction is material; leave global merge semantics unchanged.
-5. **Person-parallel attributes:** Resolve Qwen model/RNG ownership, then add a bounded per-person queue and aggregated per-person progress.
+5. **Person-parallel attributes:** Tune bounded per-person API concurrency against request latency, rate limits, and aggregate throughput.
 6. **Tune and harden:** Compare serial and parallel outputs, profile representative videos, tune worker limits, document supported deployment settings, and only then consider enabling higher concurrency by default.
 
 ## Validation and acceptance criteria
@@ -111,7 +111,7 @@ Extend the progress snapshot with a versioned structured payload. Keep existing 
 
 ## Risks and decisions to settle during implementation
 
-- RF-DETR, RetinaFace, FaceMoE, and Qwen each have different memory and thread-safety characteristics. Pool size must be based on measured model ownership and hardware, not scene count alone.
+- RF-DETR, RetinaFace, and FaceMoE have different memory and thread-safety characteristics. Pool size must be based on measured model ownership and hardware, not scene count alone. OpenAI API concurrency also needs to respect provider rate limits.
 - Random video seeking can cost more than sequential decode. Benchmark frame-range partitioning and use bounded contiguous batches; scene parallelism is most promising for long scenes and expensive inference.
 - Scene-local IDs must be remapped consistently in every CSV, JSON manifest, crop path, and dependent reference. Keep that remapping in one coordinator tested independently from inference.
 - The in-process manager improves bounded concurrency on one backend process only. Cross-process scheduling, durable task leases, and event fan-out belong with the later database/broker rollout.
