@@ -31,7 +31,7 @@ jobs:
       release_created: ${{ github.event.inputs.tag_name_override != '' || steps.release.outputs.release_created }}
       tag_name: ${{ github.event.inputs.tag_name_override || steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: release
         if: ${{ github.event.inputs.skip_release_please != 'true' }}
         with:
