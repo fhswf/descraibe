@@ -33,7 +33,7 @@ dependencies = [
     # Person analysis dependencies
     "rfdetr==1.9.2",
     "trackers==2.5.0.post0",
-    "uniface[gpu]==3.7.1",
+    "uniface[gpu]==4.4.0",
     "onnxruntime-gpu==1.32.0",
     "torchvision==0.28.0",
     "timm==1.0.31",
