@@ -32,5 +32,5 @@ def test_system_info_fallback_does_not_reintroduce_gpt_4o(monkeypatch):
     info = app_mod.system_info()
 
     assert info["available_models"] == [
-        {"env": "default", "model": "gpt-5-mini-2025-08-07"}
+        {"env": "default", "model": "gpt-6-luna"}
     ]

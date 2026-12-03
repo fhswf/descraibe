@@ -9,7 +9,7 @@ from .attribute_prompt import PROMPT
 def generation_config(model_config: dict) -> dict:
     model = str(model_config["model"])
     temperature = float(model_config.get("temperature", 0.2))
-    if model.startswith(("o1", "o3")) or "gpt-5" in model:
+    if model.startswith(("o1", "o3", "gpt-5", "gpt-6")):
         temperature = 1.0
     return {
         "temperature": temperature,

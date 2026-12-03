@@ -7,10 +7,10 @@ from pathlib import Path
 
 FALLBACK_MODEL_CONFIG = {
     "env": "default",
-    "model": "gpt-5-mini-2025-08-07",
-    "temperature": 0.2,
+    "model": "gpt-6-luna",
+    "temperature": 1.0,
     "max_tokens": 1024,
-    "detail": "low",
+    "detail": "high",
 }
 
 

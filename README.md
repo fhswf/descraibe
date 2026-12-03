@@ -218,8 +218,8 @@ The app expects a YAML file that defines **presets** – named configurations fo
 ```yaml
 presets:
   <preset-name>:
-    model: gpt-4o              # OpenAI model name
-    temperature: 0.2           # 0.0 – 2.0
+    model: gpt-6-luna          # OpenAI model name
+    temperature: 1.0           # GPT-6 uses a fixed temperature of 1.0
     max_output_tokens: 1024    # Max tokens in the completion
     detail: high               # Image detail level: "low" | "high" | "auto"
 ```
@@ -230,9 +230,9 @@ All keys inside a preset are optional — missing values fall back to the defaul
 
 | Preset | Model | Temp | Max tokens | Detail |
 |--------|-------|------|-----------|--------|
-| `standard` | `gpt-4o` | 0.2 | 1024 | high |
-| `fast` | `gpt-4o-mini` | 0.3 | 512 | low |
-| `quality` | `gpt-4o` | 0.1 | 2048 | high |
+| `standard` | `gpt-6-luna` | 1.0 | 1024 | high |
+| `fast` | `gpt-6.1-terra` | 1.0 | 1024 | low |
+| `quality` | `gpt-6.1-sol` | 1.0 | 2048 | high |
 
 ### Local Docker usage
 
@@ -289,8 +289,8 @@ Pass the assembled text directly in the POST body of `/api/run/gpt`:
   "job_id": "<uuid>",
   "system_prompt": "<contents of SYSTEM_FINAL>",
   "user_prompt":   "<contents of USER_BASE>",
-  "model": "gpt-4o",
-  "temperature": 0.2,
+  "model": "gpt-6-luna",
+  "temperature": 1.0,
   "max_tokens": 1024,
   "detail": "high"
 }

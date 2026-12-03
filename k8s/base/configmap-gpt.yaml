@@ -21,22 +21,17 @@ data:
     # Each preset defines a model configuration for the GPT description step.
     presets:
       standard:
-        model: gpt-5.4-mini
+        model: gpt-6-luna
         temperature: 1.0
         max_output_tokens: 1024
         detail: high
       fast:
-        model: gpt-5.4-nano
+        model: gpt-6.1-terra
         temperature: 1.0
         max_output_tokens: 1024
         detail: low
       quality:
-        model: gpt-5.5
+        model: gpt-6.1-sol
         temperature: 1.0
         max_output_tokens: 2048
-        detail: high
-      enhanced:
-        model: gpt-5.5-2026-06-01
-        temperature: 1.0
-        max_output_tokens: 4096
         detail: high

@@ -25,7 +25,8 @@ export function ConfigModal() {
   const isFixedTemp = Boolean(gptParams.model && (
     gptParams.model.startsWith('o1') || 
     gptParams.model.startsWith('o3') || 
-    gptParams.model.startsWith('gpt-5')
+    gptParams.model.startsWith('gpt-5') ||
+    gptParams.model.startsWith('gpt-6')
   ));
 
   const handleModelChange = (e: React.ChangeEvent<HTMLSelectElement>) => {

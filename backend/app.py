@@ -1840,9 +1840,9 @@ def run_gpt(job_id: str, body: dict = Body(default={})):
     cut = body.get("cut", "broadcast")
     model_name = str(body.get("model") or "").strip() or _default_gpt_model()
     
-    # O1/O3/gpt-5 models require temperature = 1.0 exactly
+    # O1/O3/GPT-5/GPT-6 models require temperature = 1.0 exactly
     raw_temp = float(body.get("temperature", 0.2))
-    is_reasoning = model_name.startswith("o1") or model_name.startswith("o3") or "gpt-5" in model_name
+    is_reasoning = model_name.startswith(("o1", "o3", "gpt-5", "gpt-6"))
     temperature = 1.0 if is_reasoning else raw_temp
 
     gpt_params = {
