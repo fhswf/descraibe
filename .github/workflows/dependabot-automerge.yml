@@ -1,0 +1,31 @@
+name: Dependabot auto-merge
+
+on:
+  # This workflow needs write access, so it only reads PR metadata and never checks out PR code.
+  workflow_run:
+    workflows: ["Build & Push Containers"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  enable-auto-merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable auto-merge for successful Dependabot PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPOSITORY}/commits/${HEAD_SHA}/pulls" \
+            --jq '.[] | select(.user.login == "dependabot[bot]" and .state == "open") | .number' |
+          while read -r pr_number; do
+            gh pr merge --repo "$REPOSITORY" --auto --squash "$pr_number"
+          done
