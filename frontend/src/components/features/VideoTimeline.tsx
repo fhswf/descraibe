@@ -71,16 +71,13 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
 
     const [adAudioEnabled, setAdAudioEnabled] = useState(false);
     const [previewDuckingEnabled, setPreviewDuckingEnabled] = useState(false);
-    const [previewDuckingVolume, setPreviewDuckingVolume] = useState(() => normalizeDuckingVolume(ttsParams.duckingVolume));
+    const [previewDuckingVolumeOverride, setPreviewDuckingVolumeOverride] = useState<number | null>(null);
+    const previewDuckingVolume = previewDuckingVolumeOverride ?? normalizeDuckingVolume(ttsParams.duckingVolume);
     const adAudiosRef = useRef<Record<number, AdAudioEntry>>({});
     const syncDuckingRef = useRef<() => void>(() => {});
     const isDuckingAppliedRef = useRef(false);
     const originalVideoVolumeRef = useRef<number | null>(null);
     const lastDuckedVideoVolumeRef = useRef<number | null>(null);
-
-    useEffect(() => {
-        setPreviewDuckingVolume(normalizeDuckingVolume(ttsParams.duckingVolume));
-    }, [ttsParams.duckingVolume]);
 
     const syncOriginalAudioDucking = useCallback(() => {
         const video = videoRef.current;
@@ -774,7 +771,7 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
                                         value={Math.round(previewDuckingVolume * 100)}
                                         disabled={!previewDuckingEnabled}
                                         aria-label="Pegel des Originaltons während der AD"
-                                        onChange={event => setPreviewDuckingVolume(Number(event.target.value) / 100)}
+                                        onChange={event => setPreviewDuckingVolumeOverride(Number(event.target.value) / 100)}
                                     />
                                     <span className="w-7 text-right">{Math.round(previewDuckingVolume * 100)}%</span>
                                 </label>
