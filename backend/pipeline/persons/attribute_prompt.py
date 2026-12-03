@@ -1,11 +1,5 @@
-"""Reference prompt and parser; model dependencies are loaded only for inference."""
-import gc
-import threading
+"""Person attribute prompt and JSON parser."""
 import json
-
-MODEL_ID = "Qwen/Qwen3.5-4B"
-
-SEED = 42
 
 PROMPT = """
 Du erhältst ein oder mehrere Bilder derselben Zielperson.
@@ -154,73 +148,3 @@ def parse_json(text: str) -> dict[str, str]:
         for field in FIELDS
     }
 
-def build_messages(image_items: list[dict]) -> list[dict]:
-    content = [
-        {
-            "type": "image",
-            "path": str(item["image_path"]),
-        }
-        for item in image_items
-    ]
-
-    content.append(
-        {
-            "type": "text",
-            "text": PROMPT,
-        }
-    )
-
-    return [
-        {
-            "role": "user",
-            "content": content,
-        }
-    ]
-
-GENERATION = {
-    'max_new_tokens': 512, 'do_sample': False, 'temperature': 0.7,
-    'top_p': 0.8, 'top_k': 20, 'min_p': 0.0, 'repetition_penalty': 1.0,
-}
-
-# transformers.set_seed updates process-global RNG state. Keep model generation
-# serialized across instances until the runtime provides isolated generators.
-_PREDICT_LOCK = threading.Lock()
-
-
-class QwenAttributes:
-    def __enter__(self):
-        import torch
-        from transformers import AutoProcessor, AutoModelForMultimodalLM
-        self.torch = torch
-        self.processor = self.model = None
-        try:
-            self.processor = AutoProcessor.from_pretrained(MODEL_ID)
-            self.model = AutoModelForMultimodalLM.from_pretrained(MODEL_ID, device_map='auto')
-            self.model.eval()
-        except Exception:
-            self.__exit__(None, None, None)
-            raise
-        return self
-
-    def predict(self, person_id, paths):
-        from transformers import set_seed
-        with _PREDICT_LOCK:
-            set_seed(SEED + person_id)
-            inputs = outputs = None
-            try:
-                inputs = self.processor.apply_chat_template(
-                    build_messages([{'image_path': path} for path in paths]),
-                    add_generation_prompt=True, tokenize=True, return_dict=True,
-                    return_tensors='pt', enable_thinking=False,
-                ).to(self.model.device)
-                with self.torch.inference_mode():
-                    outputs = self.model.generate(**inputs, **GENERATION)
-                return self.processor.decode(outputs[0][inputs['input_ids'].shape[-1]:], skip_special_tokens=True).strip()
-            finally:
-                del inputs, outputs
-
-    def __exit__(self, *args):
-        self.model = self.processor = None
-        gc.collect()
-        if self.torch.cuda.is_available():
-            self.torch.cuda.empty_cache()

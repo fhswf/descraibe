@@ -36,6 +36,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from event_bus import BusEvent, event_bus
 from backend import session_manager as sm
+from backend.pipeline.gpt_model_config import (
+    available_models as _available_gpt_models,
+    config_path as _gpt_config_path,
+    default_model as _default_gpt_model,
+    load_available_models as _load_available_models,
+)
 from backend.pipeline.persons import review_artifacts, stage_state, attribute_state, review_state
 from backend.pipeline.persons.config import TRACKING_INTERVAL_SECONDS, SIMILARITY_THRESHOLD, MAX_IMAGES_PER_PERSON, validate_parameter
 from db.store import DataStore
@@ -623,113 +629,6 @@ def _load_raw_prompts_from_dir(prompts_dir: str) -> dict[str, str]:
                 res[fname.replace(".txt", "")] = txt
     return res
 
-
-def _load_available_models(config_path: str) -> list[dict]:
-    """Load model list from gpt_config.yaml.
-
-    Unterstützte Formate:
-    1) Direkte YAML-Datei:
-       presets:
-         standard:
-           model: gpt-5-mini-2025-08-07
-         fast:
-           model: gpt-5-nano-2025-08-07
-
-    2) Kubernetes-ConfigMap mit eingebettetem YAML:
-       data:
-         gpt_config.yaml: |
-           presets:
-             standard:
-               model: gpt-5-mini-2025-08-07
-
-    3) Legacy-Format:
-       environments:
-         default:
-           model: gpt-5-mini-2025-08-07
-    """
-    try:
-        import yaml
-
-        p = Path(config_path)
-        if not p.exists():
-            print(f"[system_info] GPT config not found: {config_path}")
-            return []
-
-        with open(p, encoding="utf-8") as f:
-            config = yaml.safe_load(f) or {}
-
-        # Falls eine komplette K8s-ConfigMap gelesen wird und der eigentliche
-        # YAML-Inhalt als String unter data["gpt_config.yaml"] liegt:
-        if isinstance(config, dict) and "data" in config and "gpt_config.yaml" in config["data"]:
-            inner_yaml = config["data"]["gpt_config.yaml"]
-            if isinstance(inner_yaml, str) and inner_yaml.strip():
-                config = yaml.safe_load(inner_yaml) or {}
-
-        # Primär aktuelles Format: presets
-        entries = config.get("presets", {})
-
-        # Rückwärtskompatibilität: älteres Format environments
-        if not entries:
-            entries = config.get("environments", {})
-
-        if not isinstance(entries, dict):
-            print(f"[system_info] Invalid GPT config structure in: {config_path}")
-            return []
-
-        seen: set[str] = set()
-        models: list[dict] = []
-
-        for entry_name, values in entries.items():
-            if not isinstance(values, dict):
-                continue
-
-            model = str(values.get("model", "")).strip()
-            if not model:
-                continue
-
-            if model not in seen:
-                seen.add(model)
-                models.append({
-                    "env": str(entry_name),
-                    "model": model,
-                    "temperature": float(values.get("temperature", 0.2)),
-                    "max_tokens": int(values.get("max_output_tokens", 1024)),
-                    "detail": str(values.get("detail", "low"))
-                })
-
-        print(f"[system_info] Loaded GPT models from {config_path}: {models}")
-        return models
-
-    except Exception as exc:
-        print(f"[system_info] Failed to load GPT models from {config_path}: {exc}")
-        return []
-
-
-def _gpt_config_path() -> str:
-    gpt_config_path = os.environ.get("GPT_CONFIG_PATH", "")
-    if gpt_config_path:
-        return gpt_config_path
-
-    potential_configs = [
-        Path("/app/config/gpt_config.yaml"),
-        Path(__file__).parent.parent / "config" / "gpt_config.yaml"
-    ]
-    for p in potential_configs:
-        if p.exists():
-            return str(p)
-    return ""
-
-
-def _available_gpt_models() -> list[dict]:
-    gpt_config_path = _gpt_config_path()
-    return _load_available_models(gpt_config_path) if gpt_config_path else []
-
-
-def _default_gpt_model() -> str:
-    available_models = _available_gpt_models()
-    if available_models:
-        return str(available_models[0]["model"])
-    return "gpt-5-mini-2025-08-07"
 
 # ── Health check (K8s liveness / readiness probe) ─────────────────────────────
 

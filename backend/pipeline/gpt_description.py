@@ -73,6 +73,19 @@ def _completion_with_retries(client: Any, *, max_attempts: int = 3, **kwargs: An
     raise RuntimeError("OpenAI completion failed without an exception")
 
 
+def create_openai_client(api_key: Optional[str] = None) -> Any:
+    """Create the shared OpenAI-compatible client from runtime environment settings."""
+    import os
+    from openai import OpenAI
+
+    base_url = os.environ.get("OPENAI_BASE_URL", "").strip() or None
+    effective_api_key = str(api_key).strip() if api_key and str(api_key).strip() else None
+    return OpenAI(
+        **({"api_key": effective_api_key} if effective_api_key else {}),
+        **({"base_url": base_url} if base_url else {}),
+    )
+
+
 # ── Image helpers ──────────────────────────────────────────────────────────────
 
 def _img_to_data_url(image_path: str) -> str:
@@ -326,22 +339,7 @@ def describe_slots(
 
     Returns: list of record dicts (slot, start_s, end_s, duration_s, text, ok, skipped, reason)
     """
-    import os
-    from openai import OpenAI
-
-    # OPENAI_BASE_URL allows routing to any OpenAI-compatible endpoint
-    # (e.g. https://hub.ki.fh-swf.de/v1). Injected via k8s Secret (envFrom).
-    # Falls back to the standard OpenAI API if not set.
-    base_url = os.environ.get("OPENAI_BASE_URL", "").strip() or None
-
-    # Allow per-request api_key override (e.g. from the UI), otherwise the
-    # OpenAI client picks up OPENAI_API_KEY from the environment automatically.
-    effective_api_key = str(api_key).strip() if api_key and str(api_key).strip() else None
-
-    client = OpenAI(
-        **({"api_key": effective_api_key} if effective_api_key else {}),
-        **({"base_url": base_url} if base_url else {}),
-    )
+    client = create_openai_client(api_key)
 
     # Build a slot_id → image_path index
     img_index: Dict[int, List[str]] = {}

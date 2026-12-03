@@ -159,7 +159,7 @@ function AttributesPanel({ jobId }: { jobId: string }) {
                         <img src={imageUrl(image.crop_id)} alt={`Track ${image.track_id}, Frame ${image.frame_number}`} loading="lazy" className="h-48 sm:h-56 max-w-full object-contain rounded-lg" />
                         <span className="text-xs">Track {image.track_id} · {image.timestamp_s.toFixed(2)} s</span>
                     </button>)}</div>
-                    {person.images.length === 0 && <p className="text-sm text-text-secondary">Keine ausgewählten Qwen-Bilder vorhanden.</p>}
+                    {person.images.length === 0 && <p className="text-sm text-text-secondary">Keine Analysebilder ausgewählt.</p>}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3">{snapshot.fields.map(field => {
                         const key = `${person.person_id}:${field}`;
                         const staged = pending[key];
@@ -199,7 +199,7 @@ function AttributesPanel({ jobId }: { jobId: string }) {
             </div>
         </div>}
         {enlarged && <div role="dialog" aria-modal="true" aria-label="Attributbild" className="fixed inset-0 z-[90] bg-black/90 flex flex-col items-center justify-center p-4" onClick={() => setEnlarged(null)} onKeyDown={e => { if (e.key === 'Escape') setEnlarged(null); }}>
-            <button autoFocus className="text-white mb-3" onClick={() => setEnlarged(null)}>Bild schließen</button><img src={enlarged} alt="Ausgewähltes Qwen-Bild" className="max-w-full max-h-[85vh] object-contain" />
+            <button autoFocus className="text-white mb-3" onClick={() => setEnlarged(null)}>Bild schließen</button><img src={enlarged} alt="Ausgewähltes Analysebild" className="max-w-full max-h-[85vh] object-contain" />
         </div>}
     </div>;
 }
