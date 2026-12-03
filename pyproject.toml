@@ -34,7 +34,7 @@ dependencies = [
     "rfdetr==1.9.2",
     "trackers==2.5.0.post0",
     "uniface[gpu]==3.7.1",
-    "onnxruntime-gpu==1.26.0",
+    "onnxruntime-gpu==1.32.0",
     "torchvision==0.28.0",
     "timm==0.4.12",
     # RF-DETR uses Transformers for detector inference.
