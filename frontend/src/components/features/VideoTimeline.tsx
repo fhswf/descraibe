@@ -42,6 +42,11 @@ interface AdAudioEntry {
     end_s: number;
 }
 
+function normalizeDuckingVolume(value: string): number {
+    const volume = Number.parseFloat(value);
+    return Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0.4;
+}
+
 export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: VideoTimelineProps) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const wavesurferRef = useRef<WaveSurfer | null>(null);
@@ -49,7 +54,7 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
     const marginObserversRef = useRef<MutationObserver[]>([]);
     const activeJobDataRef = useRef<TimelineJobData | null>(null);
     const handleUpdateSlotTimingRef = useRef<((_slotId: number, _start: number, _end: number) => Promise<void>) | null>(null);
-    const { jobData, focusedSlot, handleUpdateSlotTiming } = useJob();
+    const { jobData, focusedSlot, handleUpdateSlotTiming, ttsParams } = useJob();
     const activeJobData = timelineJobData || (jobData as TimelineJobData | null);
 
     // Update refs in useEffect to avoid ref updates during render
@@ -65,7 +70,78 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
     const [isBuffering, setIsBuffering] = useState(false);
 
     const [adAudioEnabled, setAdAudioEnabled] = useState(false);
+    const [previewDuckingEnabled, setPreviewDuckingEnabled] = useState(false);
+    const [previewDuckingVolume, setPreviewDuckingVolume] = useState(() => normalizeDuckingVolume(ttsParams.duckingVolume));
     const adAudiosRef = useRef<Record<number, AdAudioEntry>>({});
+    const syncDuckingRef = useRef<() => void>(() => {});
+    const isDuckingAppliedRef = useRef(false);
+    const originalVideoVolumeRef = useRef<number | null>(null);
+    const lastDuckedVideoVolumeRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        setPreviewDuckingVolume(normalizeDuckingVolume(ttsParams.duckingVolume));
+    }, [ttsParams.duckingVolume]);
+
+    const syncOriginalAudioDucking = useCallback(() => {
+        const video = videoRef.current;
+        if (!video) return;
+
+        const isAdPlaying = Object.values(adAudiosRef.current).some(({ el }) => !el.paused && !el.ended);
+        if (isAdPlaying && previewDuckingEnabled) {
+            if (!isDuckingAppliedRef.current) {
+                originalVideoVolumeRef.current = video.volume;
+                isDuckingAppliedRef.current = true;
+            }
+
+            const originalVolume = originalVideoVolumeRef.current ?? video.volume;
+            const duckedVolume = originalVolume * previewDuckingVolume;
+            lastDuckedVideoVolumeRef.current = duckedVolume;
+            if (Math.abs(video.volume - duckedVolume) > 0.001) {
+                video.volume = duckedVolume;
+            }
+            return;
+        }
+
+        if (isDuckingAppliedRef.current) {
+            const originalVolume = originalVideoVolumeRef.current;
+            isDuckingAppliedRef.current = false;
+            originalVideoVolumeRef.current = null;
+            lastDuckedVideoVolumeRef.current = null;
+            if (originalVolume != null) video.volume = originalVolume;
+        }
+    }, [previewDuckingEnabled, previewDuckingVolume, videoRef]);
+
+    useEffect(() => {
+        syncDuckingRef.current = syncOriginalAudioDucking;
+        syncOriginalAudioDucking();
+    }, [syncOriginalAudioDucking]);
+
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video) return;
+
+        const onVolumeChange = () => {
+            if (!isDuckingAppliedRef.current) return;
+            const lastDuckedVolume = lastDuckedVideoVolumeRef.current;
+            if (lastDuckedVolume == null || Math.abs(video.volume - lastDuckedVolume) <= 0.001) return;
+
+            // Treat volume changes from the native video controls as the new normal level.
+            originalVideoVolumeRef.current = video.volume;
+            syncDuckingRef.current();
+        };
+
+        video.addEventListener('volumechange', onVolumeChange);
+        return () => {
+            video.removeEventListener('volumechange', onVolumeChange);
+            if (isDuckingAppliedRef.current && originalVideoVolumeRef.current != null) {
+                const originalVolume = originalVideoVolumeRef.current;
+                isDuckingAppliedRef.current = false;
+                originalVideoVolumeRef.current = null;
+                lastDuckedVideoVolumeRef.current = null;
+                video.volume = originalVolume;
+            }
+        };
+    }, [videoRef]);
 
     const clearMarginObservers = useCallback(() => {
         marginObserversRef.current.forEach(o => o.disconnect());
@@ -127,11 +203,15 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
         if (!records || records.length === 0) return;
 
         const newAudios: Record<number, AdAudioEntry> = {};
+        const onPlaybackChange = () => syncDuckingRef.current();
         records.forEach(rec => {
             const slotId = rec.slot;
             if (slotId == null) return;
             const el = new Audio(`/api/jobs/${currentJobData!.job_id}/tts/${slotId}`);
             el.preload = 'none';
+            el.addEventListener('play', onPlaybackChange);
+            el.addEventListener('pause', onPlaybackChange);
+            el.addEventListener('ended', onPlaybackChange);
             newAudios[slotId] = { el, start_s: rec.start_s ?? 0, end_s: rec.end_s ?? 0 };
         });
         adAudiosRef.current = newAudios;
@@ -140,6 +220,9 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
             Object.values(newAudios).forEach(({ el }) => {
                 el.pause();
                 el.src = '';
+                el.removeEventListener('play', onPlaybackChange);
+                el.removeEventListener('pause', onPlaybackChange);
+                el.removeEventListener('ended', onPlaybackChange);
             });
         };
     }, [gptRecordsSignature]);
@@ -149,6 +232,7 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
             el.pause();
             el.currentTime = 0;
         });
+        syncDuckingRef.current();
     }, []);
 
     useEffect(() => {
@@ -168,8 +252,8 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
                         el.currentTime = 0;
                         el.play().catch(() => {});
                     }
-                } else if (t < start_s || t >= end_s) {
-                    if (fired.has(sid) && t < start_s) {
+                } else if (fired.has(sid)) {
+                    if (t < start_s || t >= end_s) {
                         fired.delete(sid);
                         el.pause();
                         el.currentTime = 0;
@@ -657,16 +741,45 @@ export function VideoTimeline({ videoRef, videoUrl, timelineJobData = null }: Vi
                     </div>
 
                     {hasTtsRecords && (
-                        <button
-                            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border ${adAudioEnabled
-                                ? 'bg-violet-600 text-white border-violet-500 shadow-sm shadow-violet-500/30'
-                                : 'bg-bg-surface text-text-muted border-border-subtle hover:border-violet-500/50 hover:text-violet-400'}`}
-                            onClick={() => setAdAudioEnabled(v => !v)}
-                            title={adAudioEnabled ? 'AD-Audio deaktivieren' : 'AD-Audio beim Abspielen ausgeben'}
-                        >
-                            <span className="material-icons-round text-[14px]">{adAudioEnabled ? 'volume_up' : 'volume_off'}</span>
-                            AD-Audio
-                        </button>
+                        <>
+                            <button
+                                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border ${adAudioEnabled
+                                    ? 'bg-violet-600 text-white border-violet-500 shadow-sm shadow-violet-500/30'
+                                    : 'bg-bg-surface text-text-muted border-border-subtle hover:border-violet-500/50 hover:text-violet-400'}`}
+                                onClick={() => setAdAudioEnabled(v => !v)}
+                                title={adAudioEnabled ? 'AD-Audio deaktivieren' : 'AD-Audio beim Abspielen ausgeben'}
+                            >
+                                <span className="material-icons-round text-[14px]">{adAudioEnabled ? 'volume_up' : 'volume_off'}</span>
+                                AD-Audio
+                            </button>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border ${previewDuckingEnabled
+                                        ? 'bg-amber-600 text-white border-amber-500 shadow-sm shadow-amber-500/30'
+                                        : 'bg-bg-surface text-text-muted border-border-subtle hover:border-amber-500/50 hover:text-amber-400'}`}
+                                    onClick={() => setPreviewDuckingEnabled(enabled => !enabled)}
+                                    aria-pressed={previewDuckingEnabled}
+                                    title={previewDuckingEnabled ? 'Originalton während der AD absenken' : 'Originalton während der AD nicht absenken'}
+                                >
+                                    <span className="material-icons-round text-[14px]">{previewDuckingEnabled ? 'volume_down' : 'volume_up'}</span>
+                                    Originalton absenken
+                                </button>
+                                <label className="flex items-center gap-1.5 text-[10px] text-text-muted" title="Pegel des Originaltons während der AD">
+                                    <input
+                                        className="w-16 accent-amber-500 h-1 bg-bg-surface rounded appearance-none disabled:opacity-40"
+                                        type="range"
+                                        min="0"
+                                        max="100"
+                                        step="5"
+                                        value={Math.round(previewDuckingVolume * 100)}
+                                        disabled={!previewDuckingEnabled}
+                                        aria-label="Pegel des Originaltons während der AD"
+                                        onChange={event => setPreviewDuckingVolume(Number(event.target.value) / 100)}
+                                    />
+                                    <span className="w-7 text-right">{Math.round(previewDuckingVolume * 100)}%</span>
+                                </label>
+                            </div>
+                        </>
                     )}
                 </div>
                 <div className="flex items-center gap-4">
