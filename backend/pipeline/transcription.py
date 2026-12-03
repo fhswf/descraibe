@@ -71,6 +71,33 @@ def _load_silero_model():
     return model, utils
 
 
+def _read_audio_mono(audio_path: str, sample_rate: int) -> np.ndarray:
+    """Read audio as mono float32 samples at the requested sample rate."""
+    import soundfile as sf
+
+    audio, source_rate = sf.read(audio_path, dtype="float32", always_2d=False)
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    if source_rate != sample_rate:
+        try:
+            from math import gcd
+            from scipy.signal import resample_poly
+
+            common = gcd(sample_rate, source_rate)
+            audio = resample_poly(
+                audio, sample_rate // common, source_rate // common
+            )
+        except ImportError:
+            target_len = int(len(audio) * sample_rate / source_rate)
+            audio = np.interp(
+                np.linspace(0, len(audio) - 1, target_len),
+                np.arange(len(audio)),
+                audio,
+            )
+
+    return np.ascontiguousarray(audio, dtype=np.float32)
+
+
 def get_silero_vad_intervals(
     audio_path: str,
     *,
@@ -80,36 +107,24 @@ def get_silero_vad_intervals(
     merge_gap_s: float = 0.35,
     drop_short_s: float = 0.35,
     sample_rate: int = 16000,
+    audio_samples: Optional[np.ndarray] = None,
 ) -> list[tuple[float, float]]:
     """Run Silero VAD and return a list of (start_s, end_s) speech intervals.
 
     Parameters match the FINAL notebook's transcription Silero-gate defaults.
+    Preloaded samples may be supplied to avoid reading the WAV twice.
     """
     import torch
-    import soundfile as sf
 
     model, utils = _load_silero_model()
     get_speech_timestamps = utils[0]
 
-    audio, sr = sf.read(audio_path, dtype="float32", always_2d=False)
-    if audio.ndim > 1:
-        audio = audio.mean(axis=1)
-    if sr != sample_rate:
-        # Simple linear resampling via numpy if scipy not available
-        try:
-            from scipy.signal import resample_poly
-            from math import gcd
-            g = gcd(sample_rate, sr)
-            audio = resample_poly(audio, sample_rate // g, sr // g)
-        except ImportError:
-            n_target = int(len(audio) * sample_rate / sr)
-            audio = np.interp(
-                np.linspace(0, len(audio) - 1, n_target),
-                np.arange(len(audio)),
-                audio,
-            )
+    if audio_samples is None:
+        audio_samples = _read_audio_mono(audio_path, sample_rate)
 
-    audio_tensor = torch.from_numpy(audio.astype("float32"))
+    audio_tensor = torch.from_numpy(
+        np.ascontiguousarray(audio_samples, dtype=np.float32)
+    )
 
     raw = get_speech_timestamps(
         audio_tensor,
@@ -262,6 +277,11 @@ def transcribe(
     else:
         win_start, win_end = None, None
 
+    # Read once through SoundFile and pass samples directly to faster-whisper.
+    # This avoids its path decoder, which passes metadata_errors to av.open();
+    # PyAV 19 removed that keyword.
+    audio_samples = _read_audio_mono(str(p), sample_rate=16000)
+
     # ── Speech gate ───────────────────────────────────────────────────────
     silero_intervals: list[tuple[float, float]] = []
     silero_intervals_source = "none"
@@ -285,6 +305,7 @@ def transcribe(
                 min_silence_s=silero_min_silence_s,
                 merge_gap_s=silero_merge_gap_s,
                 drop_short_s=silero_drop_short_s,
+                audio_samples=audio_samples,
             )
             silero_intervals_source = "silero"
         # Clip to time window
@@ -359,7 +380,7 @@ def transcribe(
             silero_intervals_source,
         )
         try:
-            segments, info = model.transcribe(str(p), **kwargs)
+            segments, info = model.transcribe(audio_samples, **kwargs)
         except TypeError as exc:
             # Some faster-whisper versions expect clip_timestamps as list of tuples
             if "clip_timestamps" in kwargs and "tuple" in str(exc).lower():
@@ -369,7 +390,7 @@ def transcribe(
                     kwargs["clip_timestamps"] = [(win_start, win_end)]
                 else:
                     kwargs.pop("clip_timestamps", None)
-                segments, info = model.transcribe(str(p), **kwargs)
+                segments, info = model.transcribe(audio_samples, **kwargs)
             else:
                 raise
 
