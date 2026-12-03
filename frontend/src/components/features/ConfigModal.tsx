@@ -436,6 +436,16 @@ export function ConfigModal() {
                     </div>
 
                     <div className="flex flex-col gap-1.5">
+                        <label htmlFor="tts-model" className="text-sm font-medium text-text-primary">TTS-Modell</label>
+                        <select id="tts-model" value={ttsParams.model}
+                            onChange={e => setTtsParams({ ...ttsParams, model: e.target.value })}
+                            className={selectCls}>
+                            <option value="openai/tts-1-hd">OpenAI TTS-1 HD</option>
+                            <option value="openai/tts-1">OpenAI TTS-1</option>
+                        </select>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
                         <label className="text-sm font-medium text-text-primary">Stimme</label>
                         <select
                             value={ttsParams.voice}

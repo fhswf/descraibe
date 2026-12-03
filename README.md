@@ -253,6 +253,12 @@ In K8s, the file is stored as the `gpt-config` ConfigMap and mounted read-only a
 
 ---
 
+## Text-to-Speech
+
+The default TTS model is `openai/tts-1-hd`. The **Vertonung (TTS)** tab in the configuration also lets users select `openai/tts-1`; the selection is saved with their settings and sent to the backend.
+
+---
+
 ## GPT Prompt Files
 
 The notebook (step **05a**) loads the GPT prompts from **plain `.txt` files** rather than hard-coding them. The webapp's `/api/run/gpt` endpoint accepts the same content as request-body strings. Understanding the file structure helps you author prompts that match the notebook's behaviour.

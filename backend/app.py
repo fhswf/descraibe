@@ -2083,6 +2083,7 @@ def run_tts_export(job_id: str, body: dict = Body(default={})):
         return JSONResponse({"error": "OpenAI API key required"}, status_code=400)
         
     voice = body.get("voice", "alloy")
+    model = str(body.get("model") or "openai/tts-1-hd").strip()
     ducking_volume = float(body.get("ducking_volume", 0.4))
     
     def run():
@@ -2101,6 +2102,7 @@ def run_tts_export(job_id: str, body: dict = Body(default={})):
                 api_key=api_key,
                 output_dir=tts_dir,
                 voice=voice,
+                model=model,
                 progress_cb=cb_tts
             )
             
@@ -2131,7 +2133,8 @@ def run_tts_export(job_id: str, body: dict = Body(default={})):
             _push_progress(job_id, "tts", "TTS export complete.", 100, 100)
             _push(job_id, "tts_done", {
                 "tts_files_count": len(tts_files),
-                "final_mp4": final_mp4_path
+                "final_mp4": final_mp4_path,
+                "model": model,
             })
             
         except Exception as exc:

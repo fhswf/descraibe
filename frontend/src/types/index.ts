@@ -289,6 +289,7 @@ export interface SlotsParams {
 
 export interface TTSParams {
   apiKey: string;
+  model: string;
   voice: string;
   duckingVolume: string;
 }

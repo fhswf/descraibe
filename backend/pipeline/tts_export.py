@@ -5,9 +5,9 @@ import logging
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from openai import OpenAI
 from moviepy import VideoFileClip, AudioFileClip, CompositeAudioClip
 from proglog import ProgressBarLogger
+from .gpt_description import create_openai_client
 
 log = logging.getLogger(__name__)
 
@@ -16,6 +16,7 @@ def generate_tts(
     api_key: str,
     output_dir: Path,
     voice: str = "alloy",
+    model: str = "openai/tts-1-hd",
     progress_cb: Optional[Callable[[str, int, int], None]] = None,
 ) -> Dict[int, str]:
     """Generate TTS for each record and save to output_dir.
@@ -23,7 +24,7 @@ def generate_tts(
     Returns a mapping of slot_id -> path_to_tts_file
     """
     output_dir.mkdir(parents=True, exist_ok=True)
-    client = OpenAI(api_key=str(api_key).strip())
+    client = create_openai_client(api_key)
     
     tts_files = {}
     total = sum(1 for rec in records if rec.get("ok") and not rec.get("skipped") and rec.get("text"))
@@ -44,7 +45,7 @@ def generate_tts(
         
         try:
             response = client.audio.speech.create(
-                model="tts-1",
+                model=model,
                 voice=voice,
                 input=text
             )
@@ -58,6 +59,7 @@ def generate_tts(
         progress_cb("TTS Generation completed", total, total)
         
     log.info("TTS generation complete: %s files generated.", len(tts_files))
+    client.close()
     return tts_files
 
 

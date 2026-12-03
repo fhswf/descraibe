@@ -92,6 +92,7 @@ const DEFAULT_SLOTS_PARAMS = {
 
 const DEFAULT_TTS_PARAMS = {
     apiKey: '',
+    model: 'openai/tts-1-hd',
     voice: 'alloy',
     duckingVolume: '0.4'
 };
@@ -909,6 +910,7 @@ export function JobProvider({ children }: JobProviderProps) {
         if (!jobId) return;
         const payload = {
             api_key: ttsParams.apiKey,
+            model: ttsParams.model,
             voice: ttsParams.voice,
             ducking_volume: parseFloat(ttsParams.duckingVolume)
         };
