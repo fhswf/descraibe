@@ -274,7 +274,9 @@ export interface VADParams {
 export interface TranscribeParams {
   model_size: string;
   language: string;
-  use_fw_vad: boolean;
+  use_silero_gate: boolean;
+  /** Legacy saved setting migrated to use_silero_gate when loaded. */
+  use_fw_vad?: boolean;
 }
 
 export interface SlotsParams {

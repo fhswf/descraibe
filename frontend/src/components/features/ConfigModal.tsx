@@ -144,6 +144,7 @@ export function ConfigModal() {
                             onChange={e => setTranscribeParams({ ...transcribeParams, model_size: e.target.value })}
                             className={selectCls}
                         >
+                            <option value="turbo">large-v3-turbo (schnell)</option>
                             <option value="large-v3">large-v3 (beste Qualität)</option>
                             <option value="medium">medium</option>
                             <option value="small">small (schnell)</option>
@@ -161,10 +162,10 @@ export function ConfigModal() {
                         </select>
                     </div>
                     <div className="flex flex-col gap-1.5">
-                        <label className="text-[0.8rem] font-medium text-text-secondary">Faster-Whisper VAD</label>
+                        <label className="text-[0.8rem] font-medium text-text-secondary">Silero Sprachfilter</label>
                         <select
-                            value={transcribeParams.use_fw_vad.toString()}
-                            onChange={e => setTranscribeParams({ ...transcribeParams, use_fw_vad: e.target.value === 'true' })}
+                            value={transcribeParams.use_silero_gate.toString()}
+                            onChange={e => setTranscribeParams({ ...transcribeParams, use_silero_gate: e.target.value === 'true' })}
                             className={selectCls}
                         >
                             <option value="true">Ja</option>

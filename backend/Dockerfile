@@ -53,16 +53,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && uv pip install --break-system-packages --requirements /tmp/requirements-runtime.txt \
     && rm /tmp/requirements-runtime.txt
 
-# CTranslate2 (used by faster-whisper) currently requires CUDA 12 libraries,
-# while the PyTorch base image above provides CUDA 13. Keep both runtimes and
-# register the CUDA 12 wheel libraries with the dynamic loader.
-RUN uv pip install --break-system-packages \
-      "nvidia-cublas-cu12>=12,<13" \
-      "nvidia-cudnn-cu12>=9,<10" \
-    && python -c 'import nvidia.cublas.lib as cublas, nvidia.cudnn.lib as cudnn; print(cublas.__path__[0]); print(cudnn.__path__[0])' \
-      > /etc/ld.so.conf.d/faster-whisper-cuda.conf \
-    && ldconfig \
-    && python -c 'import ctypes; ctypes.CDLL("libcublas.so.12"); ctypes.CDLL("libcudnn.so.9")'
+# OpenAI Whisper uses the CUDA 13.2 runtime already bundled with PyTorch.
 
 # Copy the backend source
 COPY backend ./backend
@@ -70,7 +61,7 @@ COPY backend ./backend
 # Install the actual project (nearly instant since deps are already there)
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --break-system-packages --no-deps . \
-    && python -c "import torch, torchvision; assert torch.version.cuda, 'PyTorch CUDA runtime is missing'; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'torchvision', torchvision.__version__)"
+    && python -c "import torch, torchvision, whisper; assert torch.version.cuda and torch.version.cuda.startswith('13.'), 'PyTorch CUDA 13 runtime is missing'; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'torchvision', torchvision.__version__, 'whisper models', whisper.available_models())"
 
 # ── Runtime config ─────────────────────────────────────────────────────────────
 # All values can be overridden at runtime:

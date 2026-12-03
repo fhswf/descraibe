@@ -1,17 +1,15 @@
-"""transcription.py – faster-whisper transcription (Step 04).
+"""transcription.py – PyTorch OpenAI Whisper transcription (Step 04).
 
 - Reuses speech intervals from the preceding VAD step when provided; otherwise
   it can run its own Silero gate. Intervals are passed as clip_timestamps so
   Whisper only decodes confirmed speech windows.
 - Each decoded segment's timestamps are clamped to the speech intervals to
   prevent timestamp bleed into pauses.
-- faster-whisper's optional built-in VAD (FW-VAD) can also be enabled.
-- The WhisperModel is cached at module level to avoid reloading the model
-  (which is multi-GB) on every request.
+- The PyTorch model is cached at module level to avoid reloading the weights
+  (which are multi-GB) on every request.
 """
 from __future__ import annotations
 
-import itertools
 import logging
 import threading
 from pathlib import Path
@@ -21,17 +19,6 @@ import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
-
-
-def _is_missing_cuda_runtime_library(exc: Exception) -> bool:
-    message = str(exc).lower()
-    return any(
-        library in message
-        for library in ("libcublas.so.12", "libcudnn.so.9")
-    ) and any(
-        marker in message
-        for marker in ("not found", "cannot be loaded", "cannot open shared object")
-    )
 
 
 # ── SRT time helper ────────────────────────────────────────────────────────────
@@ -51,19 +38,18 @@ _MODEL_CACHE: dict[str, object] = {}
 _MODEL_LOCK = threading.Lock()
 
 
-def _get_model(model_size: str, device: str = "cpu", compute_type: str = "int8"):
-    """Return a cached WhisperModel, loading it on first use."""
-    from faster_whisper import WhisperModel
-    key = f"{model_size}_{device}_{compute_type}"
+def _get_model(model_size: str, device: str = "cpu"):
+    """Return a cached OpenAI Whisper model, loading it on first use."""
+    import whisper
+
+    key = f"{model_size}_{device}"
     if key not in _MODEL_CACHE:
         with _MODEL_LOCK:
             if key not in _MODEL_CACHE:
-                logger.info(f"Loading Whisper model: {model_size} (device={device}, compute={compute_type})")
-                _MODEL_CACHE[key] = WhisperModel(
-                    model_size, device=device, compute_type=compute_type
-                )
+                logger.info("Loading OpenAI Whisper model: %s (device=%s)", model_size, device)
+                _MODEL_CACHE[key] = whisper.load_model(model_size, device=device)
     else:
-        logger.info(f"Using cached Whisper model: {key}")
+        logger.info("Using cached OpenAI Whisper model: %s", key)
     return _MODEL_CACHE[key]
 
 
@@ -243,11 +229,6 @@ def transcribe(
     model_size: str = "large-v3",
     language: str = "de",
     beam_size: int = 5,
-    compute_type: str = "int8",
-    # FW-VAD
-    use_fw_vad: bool = True,
-    vad_min_silence_ms: int = 350,
-    vad_speech_pad_ms: int = 80,
     # Silero gate (P1-A)
     use_silero_gate: bool = True,
     silero_threshold: float = 0.70,
@@ -267,7 +248,7 @@ def transcribe(
     progress_cb: Optional[Callable[[str, Optional[float], Optional[float]], None]] = None,
     total_duration_s: float = 0.0,
 ) -> tuple[pd.DataFrame, str, dict]:
-    """Transcribe audio using faster-whisper with optional Silero-gate.
+    """Transcribe audio using OpenAI Whisper with an optional Silero gate.
 
     Returns:
         df:      DataFrame with columns [index, start_s, end_s, dur_s, text,
@@ -289,9 +270,7 @@ def transcribe(
     else:
         win_start, win_end = None, None
 
-    # Read once through SoundFile and pass samples directly to faster-whisper.
-    # This avoids its path decoder, which passes metadata_errors to av.open();
-    # PyAV 19 removed that keyword.
+    # Read once through SoundFile and pass samples directly to Whisper.
     audio_samples = _read_audio_mono(str(p), sample_rate=16000)
 
     # ── Speech gate ───────────────────────────────────────────────────────
@@ -330,21 +309,14 @@ def transcribe(
                 if not (e < ws or s > we)
             ]
 
-    # ── faster-whisper kwargs ─────────────────────────────────────────────
-    vad_params = None
-    if use_fw_vad:
-        vad_params = {
-            "min_silence_duration_ms": int(vad_min_silence_ms),
-            "speech_pad_ms": int(vad_speech_pad_ms),
-        }
-
-    kwargs: dict = dict(
-        language=language,
-        beam_size=int(beam_size),
-        vad_filter=bool(use_fw_vad),
-        vad_parameters=vad_params,
-        word_timestamps=bool(word_timestamps),
-    )
+    # ── OpenAI Whisper options ────────────────────────────────────────────
+    kwargs: dict = {
+        "language": language,
+        "task": "transcribe",
+        "beam_size": int(beam_size),
+        "word_timestamps": bool(word_timestamps),
+        "verbose": False,
+    }
 
     # Pass Silero intervals as clip_timestamps (flattened [s1,e1,s2,e2,…])
     if silero_intervals:
@@ -360,6 +332,7 @@ def transcribe(
         if progress_cb:
             progress_cb("No speech intervals found; skipping transcription…")
         segments = []
+        hw_device = "not-used"
     else:
         if progress_cb:
             progress_cb("Loading Whisper model…")
@@ -369,32 +342,28 @@ def transcribe(
             import torch
             if torch.cuda.is_available():
                 hw_device = "cuda"
-                hw_compute = "float16"
             else:
                 hw_device = "cpu"
-                hw_compute = compute_type
         except ImportError:
             hw_device = "cpu"
-            hw_compute = compute_type
 
         try:
-            model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
-        except Exception as exc:
-            if hw_device != "cuda" or not _is_missing_cuda_runtime_library(exc):
+            model = _get_model(model_size, device=hw_device)
+        except Exception:
+            if hw_device != "cuda":
                 raise
             logger.warning(
-                "Whisper CUDA runtime library is unavailable; retrying job on CPU",
+                "Could not load OpenAI Whisper on CUDA; retrying on CPU",
                 exc_info=True,
             )
             hw_device = "cpu"
-            hw_compute = compute_type
-            model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
+            model = _get_model(model_size, device=hw_device)
 
         if progress_cb:
-            progress_cb("Transcribing…")
+            progress_cb("Running OpenAI Whisper…", 0, max(total_duration_s, 0.1))
 
         logger.info(
-            "Starting transcription: model=%s, language=%s, device=%s, "
+            "Starting OpenAI Whisper transcription: model=%s, language=%s, device=%s, "
             "silero_gate=%s, intervals_source=%s",
             model_size,
             language,
@@ -402,65 +371,44 @@ def transcribe(
             use_silero_gate,
             silero_intervals_source,
         )
-        def transcribe_segments(active_model):
-            try:
-                generated_segments, info = active_model.transcribe(audio_samples, **kwargs)
-            except TypeError as exc:
-                # Some faster-whisper versions expect clip_timestamps as list of tuples
-                if "clip_timestamps" not in kwargs or "tuple" not in str(exc).lower():
-                    raise
-                if silero_intervals:
-                    kwargs["clip_timestamps"] = silero_intervals
-                elif win_start is not None and win_end is not None:
-                    kwargs["clip_timestamps"] = [(win_start, win_end)]
-                else:
-                    kwargs.pop("clip_timestamps", None)
-                generated_segments, info = active_model.transcribe(audio_samples, **kwargs)
-            # CTranslate2 decodes lazily. Prime once so missing CUDA libraries
-            # are caught here, while leaving the remaining segments streamed.
-            segment_iterator = iter(generated_segments)
-            try:
-                first_segment = next(segment_iterator)
-            except StopIteration:
-                return iter(()), info
-            return itertools.chain((first_segment,), segment_iterator), info
-
         try:
-            segments, info = transcribe_segments(model)
-        except Exception as exc:
-            if hw_device != "cuda" or not _is_missing_cuda_runtime_library(exc):
+            result = model.transcribe(
+                audio_samples,
+                fp16=(hw_device == "cuda"),
+                **kwargs,
+            )
+        except Exception:
+            if hw_device != "cuda":
                 raise
             logger.warning(
-                "Whisper CUDA runtime library failed during decoding; retrying job on CPU",
+                "OpenAI Whisper failed on CUDA; retrying transcription on CPU",
                 exc_info=True,
             )
             hw_device = "cpu"
-            hw_compute = compute_type
-            model = _get_model(model_size, device=hw_device, compute_type=hw_compute)
-            segments, info = transcribe_segments(model)
+            model = _get_model(model_size, device=hw_device)
+            result = model.transcribe(audio_samples, fp16=False, **kwargs)
+        segments = result.get("segments", [])
 
     # ── Collect rows ──────────────────────────────────────────────────────
     rows = []
     out_idx = 1
     
-    # We want to report progress during generation
-    total_duration_s = max(total_duration_s, 0.1) # Avoid div-by-zero
-    last_reported_s = -1.0
-    
+    total_duration_s = max(total_duration_s, 0.1)  # Avoid div-by-zero
+
     for seg in segments:
-        text = (getattr(seg, "text", "") or "").strip()
+        text = (seg.get("text") or "").strip()
         if not text:
             continue
 
-        seg_start = float(getattr(seg, "start", 0.0) or 0.0)
-        seg_end = float(getattr(seg, "end", seg_start) or seg_start)
+        seg_start = float(seg.get("start") or 0.0)
+        seg_end = float(seg.get("end") if seg.get("end") is not None else seg_start)
 
         # Prefer word-level timestamps for tighter bounds
-        words = getattr(seg, "words", None)
+        words = seg.get("words")
         if words:
             try:
-                seg_start = float(getattr(words[0], "start", seg_start) or seg_start)
-                seg_end = float(getattr(words[-1], "end", seg_end) or seg_end)
+                seg_start = float(words[0].get("start", seg_start) or seg_start)
+                seg_end = float(words[-1].get("end", seg_end) or seg_end)
             except Exception:
                 pass
 
@@ -471,8 +419,8 @@ def transcribe(
         if clamp_to_vad and silero_intervals:
             seg_start, seg_end = _clamp_to_intervals(seg_start, seg_end, silero_intervals)
 
-        avg_lp = getattr(seg, "avg_logprob", None)
-        nsp = getattr(seg, "no_speech_prob", None)
+        avg_lp = seg.get("avg_logprob")
+        nsp = seg.get("no_speech_prob")
 
         rows.append({
             "index": out_idx,
@@ -485,18 +433,6 @@ def transcribe(
         })
         out_idx += 1
         
-        # Report progress if 1 second has passed since last report to avoid spamming the frontend
-        if progress_cb and (seg_end - last_reported_s >= 1.0 or seg_end >= total_duration_s):
-             # Format mm:ss
-             def fmt(secs):
-                 secs = int(max(0, secs))
-                 return f"{secs//60:02}:{secs%60:02}"
-             
-             capped_end = min(seg_end, total_duration_s)
-             msg = f"Transcribing… {fmt(capped_end)} / {fmt(total_duration_s)}"
-             progress_cb(msg, capped_end, total_duration_s)
-             last_reported_s = seg_end
-
     cols = ["index", "start_s", "end_s", "dur_s", "text", "avg_logprob", "no_speech_prob"]
     df = pd.DataFrame(rows, columns=cols)
 
@@ -520,6 +456,8 @@ def transcribe(
         df["index"] = range(1, len(df) + 1)
 
     logger.info(f"Transcription complete: generated {len(df)} segments.")
+    if progress_cb:
+        progress_cb("Transcription complete.", total_duration_s, total_duration_s)
 
     # ── Build SRT ─────────────────────────────────────────────────────────
     lines: list[str] = []
@@ -531,9 +469,10 @@ def transcribe(
     srt_str = ("\n".join(lines).strip() + "\n") if lines else ""
 
     meta = {
+        "backend": "openai-whisper",
         "model_size": model_size,
+        "device": hw_device,
         "beam_size": int(beam_size),
-        "fw_vad": bool(use_fw_vad),
         "word_timestamps": bool(word_timestamps),
         "silero_gate": bool(use_silero_gate),
         "silero_intervals_count": len(silero_intervals),

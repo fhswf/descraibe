@@ -15,7 +15,7 @@ dependencies = [
     "facenet-pytorch",
     "pyarrow",
     "soundfile",
-    "faster-whisper>=1.0",
+    "openai-whisper>=20250625",
     "scenedetect>=0.6",
     "pandas",
     "numpy",

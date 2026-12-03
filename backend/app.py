@@ -1047,12 +1047,12 @@ def run_transcribe(job_id: str, body: dict = Body(default={})):
         ]
 
     params = {
-        "model_size": body.get("model_size", "small"),
+        "model_size": body.get("model_size", "turbo"),
         "language": body.get("language", "de"),
-        "use_fw_vad": bool(body.get("use_fw_vad", True)),
-        "vad_min_silence_ms": int(body.get("vad_min_silence_ms", 350)),
+        # Accept the old key from cached clients while exposing the new
+        # Silero-only control in the current UI.
+        "use_silero_gate": bool(body.get("use_silero_gate", body.get("use_fw_vad", True))),
         "word_timestamps": bool(body.get("word_timestamps", True)),
-        "use_silero_gate": bool(body.get("use_silero_gate", True)),
         "silero_threshold": float(body.get("silero_threshold", 0.70)),
         "silero_min_speech_s": float(body.get("silero_min_speech_s", 0.45)),
         "silero_min_silence_s": float(body.get("silero_min_silence_s", 0.55)),

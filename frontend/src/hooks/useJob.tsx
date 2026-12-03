@@ -44,10 +44,19 @@ const DEFAULT_VAD_PARAMS = {
 };
 
 const DEFAULT_TRANSCRIBE_PARAMS = {
-    model_size: "small",
+    model_size: "turbo",
     language: "de",
-    use_fw_vad: true
+    use_silero_gate: true
 };
+
+function normalizeTranscribeParams(params: Partial<TranscribeParams> = {}): TranscribeParams {
+    const { use_fw_vad, ...storedParams } = params;
+    return {
+        ...DEFAULT_TRANSCRIBE_PARAMS,
+        ...storedParams,
+        use_silero_gate: params.use_silero_gate ?? use_fw_vad ?? DEFAULT_TRANSCRIBE_PARAMS.use_silero_gate,
+    };
+}
 
 const DEFAULT_SLOTS_PARAMS = {
     min_slot_s: 1.0,
@@ -194,7 +203,7 @@ export function JobProvider({ children }: JobProviderProps) {
     const [availableModels, setAvailableModels] = useState<string[]>([]);
     const [gptParams, setGptParams] = useState<GPTParams>(() => ({ ...DEFAULT_GPT_PARAMS, ...(initialSettings.gptParams || {}) }));
     const [vadParams, setVadParams] = useState<VADParams>(() => ({ ...DEFAULT_VAD_PARAMS, ...(initialSettings.vadParams || {}) }));
-    const [transcribeParams, setTranscribeParams] = useState<TranscribeParams>(() => ({ ...DEFAULT_TRANSCRIBE_PARAMS, ...(initialSettings.transcribeParams || {}) }));
+    const [transcribeParams, setTranscribeParams] = useState<TranscribeParams>(() => normalizeTranscribeParams(initialSettings.transcribeParams));
     const [slotsParams, setSlotsParams] = useState<SlotsParams>(() => ({ ...DEFAULT_SLOTS_PARAMS, ...(initialSettings.slotsParams || {}) }));
     const [ttsParams, setTtsParams] = useState<TTSParams>(() => ({ ...DEFAULT_TTS_PARAMS, ...(initialSettings.ttsParams || {}) }));
     const [personParams, setPersonParams] = useState<PersonParams>(() => ({ ...DEFAULT_PERSON_PARAMS, ...(initialSettings.personParams || {}) }));
@@ -412,7 +421,7 @@ export function JobProvider({ children }: JobProviderProps) {
 
                 if (remoteSettings.gptParams) setGptParams(prev => ({ ...prev, ...remoteSettings.gptParams }));
                 if (remoteSettings.vadParams) setVadParams(prev => ({ ...prev, ...remoteSettings.vadParams }));
-                if (remoteSettings.transcribeParams) setTranscribeParams(prev => ({ ...prev, ...remoteSettings.transcribeParams }));
+                if (remoteSettings.transcribeParams) setTranscribeParams(prev => normalizeTranscribeParams({ ...prev, ...remoteSettings.transcribeParams }));
                 if (remoteSettings.slotsParams) setSlotsParams(prev => ({ ...prev, ...remoteSettings.slotsParams }));
                 if (remoteSettings.ttsParams) setTtsParams(prev => ({ ...prev, ...remoteSettings.ttsParams }));
                 if (remoteSettings.personParams) setPersonParams(prev => ({ ...prev, ...remoteSettings.personParams }));
