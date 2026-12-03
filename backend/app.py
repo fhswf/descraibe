@@ -19,13 +19,14 @@ load_dotenv()
 import asyncio
 import uvicorn
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 import pandas as pd
 from fastapi import FastAPI, Request, Form, UploadFile, File, HTTPException, Body
 from fastapi.responses import JSONResponse, StreamingResponse, FileResponse, RedirectResponse
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from joserfc import jwt
@@ -52,6 +53,17 @@ from db.store import DataStore
 # ── App setup ──────────────────────────────────────────────────────────────────
 
 app = FastAPI(title="Audiodeskription API", docs_url=None)
+
+
+class ClientErrorReport(BaseModel):
+    kind: Literal["uncaught_error", "unhandled_rejection", "react_error"]
+    message: str = Field(min_length=1, max_length=2000)
+    stack: Optional[str] = Field(default=None, max_length=8000)
+    source: Optional[str] = Field(default=None, max_length=512)
+    line: Optional[int] = Field(default=None, ge=0, le=1_000_000)
+    column: Optional[int] = Field(default=None, ge=0, le=1_000_000)
+    page: Optional[str] = Field(default=None, max_length=512)
+    component_stack: Optional[str] = Field(default=None, max_length=4000)
 
 ERR_UNKNOWN_JOB = "Unknown job"
 
@@ -645,6 +657,22 @@ def _load_raw_prompts_from_dir(prompts_dir: str) -> dict[str, str]:
 @app.get("/api/ping")
 def ping():
     return {"status": "ok"}
+
+
+@app.post("/api/client-errors")
+def report_client_error(report: ClientErrorReport):
+    logger.error(
+        "Frontend client error kind=%s page=%r message=%r source=%r line=%s column=%s stack=%r component_stack=%r",
+        report.kind,
+        report.page,
+        report.message,
+        report.source,
+        report.line,
+        report.column,
+        report.stack,
+        report.component_stack,
+    )
+    return {"ok": True}
 
 
 @app.get("/docs", include_in_schema=False)

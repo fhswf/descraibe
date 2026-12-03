@@ -39,12 +39,7 @@ function TrackingPanel({ jobId }: { jobId: string }) {
     const running = jobData?.status === 'running';
     const trackingReady = jobData?.person_stages?.tracking_ready === true;
     useEffect(() => {
-        if (!trackingReady) {
-            setSnapshot(null); setError(''); setOpen(false); setEnlarged(null);
-            setPending({}); setSplits({}); setTrackExcludes({});
-            return;
-        }
-        if (running || dirty) return;
+        if (!trackingReady || running || dirty) return;
         const controller = new AbortController();
         fetch(`/api/jobs/${jobId}/person-analysis/tracking`, { signal: controller.signal, cache: 'no-store' })
             .then(async res => { const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Tracking-Daten nicht verfügbar.'); if (!controller.signal.aborted) { setSnapshot(data); setError(''); } })
@@ -145,5 +140,7 @@ function TrackingPanel({ jobId }: { jobId: string }) {
 export function StepTracking() {
     const { currentStep, jobData } = useJob();
     if (currentStep !== 5) return null;
-    return jobData?.job_id ? <TrackingPanel key={jobData.job_id} jobId={jobData.job_id} /> : <p>Bitte zuerst ein Video hochladen.</p>;
+    if (!jobData?.job_id) return <p>Bitte zuerst ein Video hochladen.</p>;
+    const trackingReady = jobData.person_stages?.tracking_ready === true;
+    return <TrackingPanel key={`${jobData.job_id}:${trackingReady}`} jobId={jobData.job_id} />;
 }

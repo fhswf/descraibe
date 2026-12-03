@@ -224,13 +224,16 @@ export function JobProvider({ children }: JobProviderProps) {
             });
             if (!res.ok) throw new Error('Could not load auth status');
             const data = await res.json();
+            const authenticated = Boolean(data.enabled && data.authenticated);
+            if (!authenticated) setRemoteConfigLoaded(false);
             setAuthState({
                 loading: false,
                 enabled: Boolean(data.enabled),
-                authenticated: Boolean(data.enabled && data.authenticated),
-                user: data.enabled && data.authenticated ? data.user : null
+                authenticated,
+                user: authenticated ? data.user : null
             });
         } catch {
+            setRemoteConfigLoaded(false);
             setAuthState({
                 loading: false,
                 enabled: false,
@@ -361,7 +364,13 @@ export function JobProvider({ children }: JobProviderProps) {
     }, []);
 
     useEffect(() => {
-        refreshAuthState();
+        let cancelled = false;
+        queueMicrotask(() => {
+            if (!cancelled) void refreshAuthState();
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [refreshAuthState]);
 
     useEffect(() => {
@@ -377,10 +386,7 @@ export function JobProvider({ children }: JobProviderProps) {
     }, [gptParams, vadParams, transcribeParams, slotsParams, ttsParams, imagesParams, personParams]);
 
     useEffect(() => {
-        if (!authState.authenticated) {
-            setRemoteConfigLoaded(false);
-            return;
-        }
+        if (!authState.authenticated) return;
 
         let cancelled = false;
         const loadRemoteConfig = async () => {
@@ -490,17 +496,6 @@ export function JobProvider({ children }: JobProviderProps) {
     ]);
 
     useEffect(() => {
-        if (jobData?.gpt_records) {
-            const initialTexts: Record<string, string> = {};
-            jobData.gpt_records.forEach(rec => {
-                initialTexts[String(rec.slot_id)] = rec.text || '';
-            });
-            setSrtTexts(initialTexts);
-            lastSavedSrtPayloadRef.current = JSON.stringify(initialTexts);
-        }
-    }, [jobData?.gpt_records]);
-
-    useEffect(() => {
         if (!jobId) return;
         if (!jobData?.gpt_records || jobData.gpt_records.length === 0) return;
 
@@ -569,6 +564,14 @@ export function JobProvider({ children }: JobProviderProps) {
                 addSavedJobId(id);
                 updateSavedJobMeta(id, jobMetaFromData(data));
                 setJobData(data);
+                if (data.gpt_records) {
+                    const initialTexts: Record<string, string> = {};
+                    data.gpt_records.forEach(rec => {
+                        initialTexts[String(rec.slot_id)] = rec.text || '';
+                    });
+                    setSrtTexts(initialTexts);
+                    lastSavedSrtPayloadRef.current = JSON.stringify(initialTexts);
+                }
 
                 const newDone = new Set<number>();
                 if (data.video_stats) newDone.add(0);
@@ -612,7 +615,7 @@ export function JobProvider({ children }: JobProviderProps) {
         } catch (err: unknown) {
             console.error("Failed to load job:", err);
         }
-    }, [addSavedJobId, updateSavedJobMeta, setJobData, setDoneSteps, setCurrentStep]);
+    }, [addSavedJobId, updateSavedJobMeta, setJobData, setSrtTexts, setDoneSteps, setCurrentStep]);
 
     useEffect(() => {
         if (savedJobIds.length === 0) return;
@@ -673,9 +676,14 @@ export function JobProvider({ children }: JobProviderProps) {
 
     // Load job from URL on mount
     useEffect(() => {
-        if (jobId) {
-            fetchJobData(jobId);
-        }
+        if (!jobId) return;
+        let cancelled = false;
+        queueMicrotask(() => {
+            if (!cancelled) void fetchJobData(jobId);
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [jobId, fetchJobData]);
 
     const createJob = useCallback(async (): Promise<string | null> => {
