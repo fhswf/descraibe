@@ -53,6 +53,8 @@ version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "authlib" },
+    { name = "av", version = "18.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "av", version = "19.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "facenet-pytorch" },
     { name = "fastapi" },
     { name = "faster-whisper" },
@@ -92,6 +94,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "authlib", specifier = ">=1.4.0" },
+    { name = "av", specifier = ">=11.0.0" },
     { name = "facenet-pytorch" },
     { name = "fastapi", specifier = ">=0.100.0" },
     { name = "faster-whisper", specifier = ">=1.0" },
