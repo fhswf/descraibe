@@ -109,7 +109,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "python-multipart", specifier = ">=0.0.31" },
     { name = "pyyaml" },
-    { name = "rfdetr", specifier = "==1.9.2" },
+    { name = "rfdetr", specifier = "==1.13.0" },
     { name = "scenedetect", specifier = ">=0.6" },
     { name = "soundfile" },
     { name = "timm", specifier = "==1.0.31" },
@@ -3015,11 +3015,12 @@ wheels = [
 
 [[package]]
 name = "rfdetr"
-version = "1.9.2"
+version = "1.13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pillow" },
     { name = "pydantic" },
     { name = "pydeprecate" },
     { name = "requests" },
@@ -3027,11 +3028,10 @@ dependencies = [
     { name = "torch" },
     { name = "torchvision" },
     { name = "tqdm" },
-    { name = "transformers" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9a/28/86e36e25e8fe3030552d411cec414efb376b629ba72bc5532b7afc505de5/rfdetr-1.9.2.tar.gz", hash = "sha256:57fa4652ff809352b2201c646a59da60b4a035bea39efd9048e361139b909bd8", size = 461930, upload-time = "2026-08-11T12:33:42.154Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0a/22/3aba46e493498ccbda0e970151f357cea5cea3f944b7c571b811f398ac40/rfdetr-1.13.0.tar.gz", hash = "sha256:9a2554b070f987b762eaa5ee68aa9dcca0c2a22f50e330a20ea4626a14c1075a", size = 1099442, upload-time = "2026-12-04T09:00:17.734Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ca/d2/b08a7271e6fad0c9ea0c8fabb592d40b2c91a8295506a4bb97ae65a89512/rfdetr-1.9.2-py3-none-any.whl", hash = "sha256:807dd873d7bc750e90a4d55d81139c280fa5747651f4ea732a8b6232b6022ba9", size = 508648, upload-time = "2026-08-11T12:33:40.365Z" },
+    { url = "https://files.pythonhosted.org/packages/14/93/99b2877836666fd9650e3359b65852b19ddb9d4c9b2859aa23dc82f224a4/rfdetr-1.13.0-py3-none-any.whl", hash = "sha256:9f9bc8b5ab006591c00021653c744519d1c24819fb96a5971df5bb49a41f14b5", size = 1171209, upload-time = "2026-12-04T09:00:15.673Z" },
 ]
 
 [[package]]
