@@ -132,7 +132,7 @@ jobs:
 
       - name: Extract Docker metadata (backend)
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/audiodeskription-backend
           tags: |
@@ -184,7 +184,7 @@ jobs:
 
       - name: Extract Docker metadata (frontend)
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/audiodeskription-frontend
           tags: |
