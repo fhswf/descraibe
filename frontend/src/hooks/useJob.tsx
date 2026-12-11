@@ -16,6 +16,7 @@ import type {
   GPTRecord,
   ProgressData,
 } from '../types';
+import { computeDoneSteps } from '../utils/jobCompletion';
 
 
 const JobContext = createContext<JobContextValue | null>(null);
@@ -599,17 +600,7 @@ export function JobProvider({ children }: JobProviderProps) {
                     lastSavedSrtPayloadRef.current = JSON.stringify(initialTexts);
                 }
 
-                const newDone = new Set<number>();
-                if (data.video_stats) newDone.add(0);
-                if ((data.pauses_count ?? 0) > 0) newDone.add(1);
-                if (data.transcript_meta) newDone.add(2);
-                if ((data.slots_count ?? 0) > 0) newDone.add(3);
-                if ((data.images_count ?? 0) > 0) newDone.add(4);
-                if (data.person_stages?.tracking_ready) newDone.add(5);
-                if ((data.person_stages?.identities_ready && !data.person_stages.identities_stale)) newDone.add(6);
-                if (data.attribute_stage?.ready && !data.attribute_stage.stale) newDone.add(7);
-                if (data.gpt_records_broadcast || data.gpt_records_directors) newDone.add(8);
-                if (data.final_mp4_path) newDone.add(9);
+                const newDone = computeDoneSteps(data);
                 setDoneSteps(newDone);
 
                 let targetStep: number = 10;
