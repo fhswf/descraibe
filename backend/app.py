@@ -2336,7 +2336,8 @@ def get_job(job_id: str, request: Request):
         "config": job.get("config"),
         "output_paths": {**{k: Path(v).name for k, v in (job.get("output_paths") or {}).items()}, 
                          **({"log": sm.JOB_LOG_FILENAME} if Path(sm.job_dir(job_id) / sm.JOB_LOG_FILENAME).exists() else {})},
-        "gpt_records": job.get("gpt_records_broadcast", job.get("gpt_records_directors")),
+        "gpt_records": job.get("gpt_records_broadcast") or job.get("gpt_records_directors"),
+        "final_mp4_path": job.get("final_mp4_path"),
         "links": build_hateoas_links(job, str(request.base_url)),
         "latest_progress": _latest_progress_for_job(job_id, job)
     }
