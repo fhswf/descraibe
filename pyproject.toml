@@ -31,7 +31,7 @@ dependencies = [
     "psycopg[binary]>=3.2.0",
 
     # Person analysis dependencies
-    "rfdetr==1.9.2",
+    "rfdetr==1.13.0",
     "trackers==2.5.0.post0",
     "uniface[gpu]==4.4.0",
     "onnxruntime-gpu==1.32.0",
