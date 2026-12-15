@@ -109,7 +109,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "python-multipart", specifier = ">=0.0.31" },
     { name = "pyyaml" },
-    { name = "rfdetr", specifier = "==1.9.2" },
+    { name = "rfdetr", specifier = "==1.13.1" },
     { name = "scenedetect", specifier = ">=0.6" },
     { name = "soundfile" },
     { name = "timm", specifier = "==1.0.31" },
@@ -2724,11 +2724,11 @@ wheels = [
 
 [[package]]
 name = "pydeprecate"
-version = "0.9.0"
+version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d4/1e/b069ea704e42fefeb523835ba3d712347ff672743e5fa9428f4201525328/pydeprecate-0.9.0.tar.gz", hash = "sha256:ed49a36506f63a8d4ae84ffedff1e2879733d536c7a6aaafdf8bfcd39520059b", size = 151667, upload-time = "2026-06-05T19:51:17.43Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8f/3d/c8a084167b29db4650079de4f2a687bdce4bc968967cb1f64cdcf783914c/pydeprecate-0.16.0.tar.gz", hash = "sha256:0254907094f656ad950772c02dce1395e51108b348ae827075f1436e7f6bff41", size = 413939, upload-time = "2026-11-23T09:25:36.845Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/47/87/a155f16c1c17adccaa2ed2256484fe1c6ad37b925e8e39695ed8860bc0b5/pydeprecate-0.9.0-py3-none-any.whl", hash = "sha256:c9501dae1a2567a3c7f7b04221ad5a97d1ad972a02ddb729a04299b435fedd7c", size = 102725, upload-time = "2026-06-05T19:51:16.235Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/7f/c11515a1f150227a5b79f8ae73187193258ae9066252dfc1901393668875/pydeprecate-0.16.0-py3-none-any.whl", hash = "sha256:22481535fd81309250f7b73fd06b1d2f36f439b87f853f6b28ee7a643c639a5a", size = 385074, upload-time = "2026-11-23T09:25:35.125Z" },
 ]
 
 [[package]]
@@ -3015,11 +3015,12 @@ wheels = [
 
 [[package]]
 name = "rfdetr"
-version = "1.9.2"
+version = "1.13.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pillow" },
     { name = "pydantic" },
     { name = "pydeprecate" },
     { name = "requests" },
@@ -3027,11 +3028,10 @@ dependencies = [
     { name = "torch" },
     { name = "torchvision" },
     { name = "tqdm" },
-    { name = "transformers" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9a/28/86e36e25e8fe3030552d411cec414efb376b629ba72bc5532b7afc505de5/rfdetr-1.9.2.tar.gz", hash = "sha256:57fa4652ff809352b2201c646a59da60b4a035bea39efd9048e361139b909bd8", size = 461930, upload-time = "2026-08-11T12:33:42.154Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3b/cc/f14cd068d8243ec08ad31fb547c0306bedb413d87eab6a1c3585c47ef9fe/rfdetr-1.13.1.tar.gz", hash = "sha256:f6c80a72d65271945a1a4bbe316d5ead4d8b6db21a87870cbb14aa310bb98125", size = 1111128, upload-time = "2026-12-08T23:12:28.354Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ca/d2/b08a7271e6fad0c9ea0c8fabb592d40b2c91a8295506a4bb97ae65a89512/rfdetr-1.9.2-py3-none-any.whl", hash = "sha256:807dd873d7bc750e90a4d55d81139c280fa5747651f4ea732a8b6232b6022ba9", size = 508648, upload-time = "2026-08-11T12:33:40.365Z" },
+    { url = "https://files.pythonhosted.org/packages/40/37/b28781046b200af5ec137f6134294a22b00b91fc7acce55e087cc460d09a/rfdetr-1.13.1-py3-none-any.whl", hash = "sha256:4b7d313df784b666e4050cc43c17454be146f995557df9981c21cf0fda4c5abd", size = 1183461, upload-time = "2026-12-08T23:12:26.733Z" },
 ]
 
 [[package]]
@@ -3377,7 +3377,7 @@ wheels = [
 
 [[package]]
 name = "supervision"
-version = "0.32.3"
+version = "0.33.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "av", version = "18.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -3394,9 +3394,9 @@ dependencies = [
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/78/d3/017dd5c39a1db6b76be654ec2097679df57d15679e2e103098b47b94e527/supervision-0.32.3.tar.gz", hash = "sha256:5f5ccae96e82820436ce7df3a9cd944230c276507c6009b6858e2b06fc88d4fe", size = 536433, upload-time = "2026-11-26T09:34:44.097Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/33/9af99913d9bdcb686c54c2753b8f808dac0b6babc0bbd10feff075c823c5/supervision-0.33.4.tar.gz", hash = "sha256:c0951b4e26b5e2e342745ca4bed6c5a5e9c0027c29df43644133c7b6a1754f01", size = 692401, upload-time = "2026-12-14T23:29:52.467Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/82/26/c66be5c79de813295c5f852898d57514470d82bd56844e17a7c6aece28f5/supervision-0.32.3-py3-none-any.whl", hash = "sha256:9bd66ee8790f45002e1f1dc33d6ce40ae6f839bcda0ba2e1ba2b8b58461e74b0", size = 580561, upload-time = "2026-11-26T09:34:42.595Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/a7/c2e982d97523f9e7a638f0abbbf76fbfd9d034ce8a3d431ea2fcf2347d1a/supervision-0.33.4-py3-none-any.whl", hash = "sha256:08e7386c82f20415bb5bd84c2b0bf6f8fe799b1d169eb53a1a1b58092930def3", size = 753904, upload-time = "2026-12-14T23:29:50.865Z" },
 ]
 
 [[package]]
